@@ -1,19 +1,19 @@
 #!/bin/bash
 
-# Questo script rimuove un utente, i suoi certificati e la sua identità dal
-# trust store del sistema operativo (macOS Keychain, o NSS su Linux).
+# Rimuove un utente, i suoi certificati e la sua identita' dal trust store
+# del sistema operativo (macOS Keychain, o NSS su Linux).
 
 USERNAME="$1"
 BASE_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 CLIENTS_DIR="$BASE_DIR/certs/clients"
-PACKAGES_DIR="$BASE_DIR/packages"
+HANDOFF_DIR="$BASE_DIR/handoff"
 USERS_FILE="$BASE_DIR/users.txt"
 
 RED='\033[0;31m'; GREEN='\033[0;32m'; YELLOW='\033[0;33m'; CYAN='\033[0;36m'; NC='\033[0m'
 
 if [ -z "$USERNAME" ]; then
   echo -e "${RED}[ERROR]${NC} Inserisci un nome utente da rimuovere"
-  echo "Esempio: ./remove_user.sh stefano"
+  echo "Esempio: bash server/remove_user.sh stefano"
   exit 1
 fi
 
@@ -23,9 +23,9 @@ echo -e "${YELLOW}[WARN]${NC} Rimozione dell'utente: $USERNAME..."
 rm -f "$CLIENTS_DIR/$USERNAME.key"
 rm -f "$CLIENTS_DIR/$USERNAME.crt"
 rm -f "$CLIENTS_DIR/$USERNAME.p12"
-rm -rf "$PACKAGES_DIR/$USERNAME"
+rm -rf "$HANDOFF_DIR/$USERNAME"
 
-echo -e "${CYAN}[INFO]${NC} File in $CLIENTS_DIR e $PACKAGES_DIR rimossi"
+echo -e "${CYAN}[INFO]${NC} File in $CLIENTS_DIR e $HANDOFF_DIR rimossi"
 
 # === Rimuovi dal file users.txt ===
 if [ -f "$USERS_FILE" ]; then

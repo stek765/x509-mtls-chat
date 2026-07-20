@@ -91,9 +91,13 @@ def init_db():
             conversation_id INTEGER NOT NULL,
             sender TEXT NOT NULL,
             text TEXT NOT NULL,
-            created_at TEXT NOT NULL
+            created_at TEXT NOT NULL,
+            attachment TEXT
         );
     """)
+    existing_cols = [r['name'] for r in db.execute("PRAGMA table_info(messages)").fetchall()]
+    if 'attachment' not in existing_cols:
+        db.execute("ALTER TABLE messages ADD COLUMN attachment TEXT")
     db.execute(
         "INSERT OR IGNORE INTO conversations (id, type, name, created_at) VALUES (?, 'group', 'Chat generale', ?)",
         (GENERAL_CONV_ID, datetime.now().isoformat())
@@ -176,9 +180,8 @@ def index():
     if cn not in allowed_users:
         return f"Accesso negato: {cn} non è autorizzato", 403
 
-    files = os.listdir(UPLOAD_FOLDER)
     ssid = get_ssid()
-    return render_template("index.html", files=files, username=session['username'], ssid=ssid)
+    return render_template("index.html", username=session['username'], ssid=ssid)
 
 
 # === Logout manuale ===
@@ -284,11 +287,14 @@ def api_get_messages(conv_id):
         db.close()
         return jsonify({'error': 'forbidden'}), 403
     rows = db.execute(
-        "SELECT sender, text, created_at FROM messages WHERE conversation_id = ? ORDER BY id ASC",
+        "SELECT sender, text, created_at, attachment FROM messages WHERE conversation_id = ? ORDER BY id ASC",
         (conv_id,)
     ).fetchall()
     db.close()
-    return jsonify([{'sender': r['sender'], 'text': r['text'], 'time': r['created_at']} for r in rows])
+    return jsonify([
+        {'sender': r['sender'], 'text': r['text'], 'time': r['created_at'], 'attachment': r['attachment']}
+        for r in rows
+    ])
 
 
 @app.route("/api/conversations/<int:conv_id>/messages", methods=['POST'])
@@ -327,6 +333,24 @@ def api_clear_conversation(conv_id):
     return '', 204
 
 
+# === Salva un file caricato nella cartella condivisa e lo firma con la chiave del server ===
+def save_and_sign_file(file_storage):
+    filename = secure_filename(file_storage.filename)
+    filepath = os.path.join(UPLOAD_FOLDER, filename)
+    file_storage.save(filepath)
+
+    signature_path = filepath + '.sig'
+    with open(filepath, 'rb') as f:
+        subprocess.run([
+            "openssl", "dgst", "-sha256",
+            "-sign", SERVER_KEY,
+            "-out", signature_path,
+            "-"
+        ], input=f.read())
+
+    return filename
+
+
 # === Upload di un file con firma digitale (condiviso, non per-conversazione) ===
 @app.route("/upload", methods=['POST'])
 def upload():
@@ -335,21 +359,52 @@ def upload():
 
     file = request.files['file']
     if file:
-        filename = secure_filename(file.filename)
-        filepath = os.path.join(UPLOAD_FOLDER, filename)
-        file.save(filepath)
-
-        # Firma il file usando la chiave privata del server
-        signature_path = filepath + '.sig'
-        with open(filepath, 'rb') as f:
-            subprocess.run([
-                "openssl", "dgst", "-sha256",
-                "-sign", SERVER_KEY,
-                "-out", signature_path,
-                "-"
-            ], input=f.read())
+        save_and_sign_file(file)
 
     return redirect(url_for('index'))
+
+
+# === Allegato inviato da una chat: salvato e firmato come i file globali, ma legato al messaggio ===
+@app.route("/api/conversations/<int:conv_id>/attachments", methods=['POST'])
+def api_send_attachment(conv_id):
+    if 'username' not in session:
+        return jsonify({'error': 'unauthorized'}), 403
+    file = request.files.get('file')
+    if not file or not file.filename:
+        return jsonify({'error': 'no file'}), 400
+
+    db = get_db()
+    if not can_access_conversation(db, conv_id, session['username']):
+        db.close()
+        return jsonify({'error': 'forbidden'}), 403
+
+    filename = save_and_sign_file(file)
+    now = datetime.now().strftime("%d/%m/%Y %H:%M:%S")
+    db.execute(
+        "INSERT INTO messages (conversation_id, sender, text, created_at, attachment) VALUES (?, ?, '', ?, ?)",
+        (conv_id, session['username'], now, filename)
+    )
+    db.commit()
+    db.close()
+    return jsonify({'sender': session['username'], 'text': '', 'time': now, 'attachment': filename})
+
+
+# === Elenco dei file condivisi (per la drawer "File condivisi"), aggiornabile senza reload ===
+@app.route("/api/files")
+def api_files():
+    if 'username' not in session:
+        return jsonify([]), 403
+    names = os.listdir(UPLOAD_FOLDER)
+    result = []
+    for f in sorted(names):
+        if f.endswith('.sig'):
+            continue
+        result.append({
+            'name': f,
+            'has_sig': f + '.sig' in names,
+            'is_audio': f.endswith('.wav'),
+        })
+    return jsonify(result)
 
 
 # === Download di un file ===

@@ -2,13 +2,13 @@
 
 # Importa l'identita' client (certificato + chiave) nel trust store del
 # sistema operativo (macOS Keychain, o NSS su Linux) e apre il browser
-# sull'indirizzo del server. Pensato per essere lanciato SENZA ARGOMENTI da
-# dentro la cartella del kit (packages/<name>/ sull'host, o la cartella
-# ricevuta da un amico): trova da solo il proprio certificato e l'indirizzo
-# del server nei file accanto a se stesso.
+# sull'indirizzo del server. Lanciato SENZA ARGOMENTI da dentro la cartella
+# ricevuta (handoff/<name>/): trova da solo il proprio certificato e
+# l'indirizzo del server nei file accanto a se stesso.
+#
+# Uso: bash setup_client.sh   (non serve chmod +x)
 
 KIT_DIR="$(cd "$(dirname "$0")" && pwd)"
-BASE_DIR="$(cd "$KIT_DIR/.." && pwd)"
 PORT=5010
 
 RED='\033[0;31m'; GREEN='\033[0;32m'; YELLOW='\033[0;33m'; CYAN='\033[0;36m'; NC='\033[0m'
@@ -27,15 +27,13 @@ if [ -z "$USERNAME" ]; then
     USERNAME="${CRT_CANDIDATES[0]%.crt}"
   elif [ ${#CRT_CANDIDATES[@]} -eq 0 ]; then
     echo -e "${RED}[ERROR]${NC} Nessun certificato trovato in $KIT_DIR"
-    echo "   Se sei l'host e vuoi testare un'identita' creata con add_user.sh,"
-    echo "   specifica il nome: ./scripts/setup_client.sh <nome>"
-    echo "   Se hai ricevuto un pacchetto da un amico, lancia questo script da"
-    echo "   dentro quella cartella (deve contenere <nome>.crt, <nome>.key, ca.crt)."
+    echo "   Lancia questo script da dentro la cartella che hai ricevuto"
+    echo "   (deve contenere <nome>.crt, <nome>.key, ca.crt)."
     exit 1
   else
     echo -e "${RED}[ERROR]${NC} Trovati piu' certificati in $KIT_DIR, specifica quale usare:"
     printf '   %s\n' "${CRT_CANDIDATES[@]}"
-    echo "Esempio: ./setup_client.sh nome   (senza estensione .crt)"
+    echo "Esempio: bash setup_client.sh nome   (senza estensione .crt)"
     exit 1
   fi
 fi
@@ -47,27 +45,14 @@ CA_CERT="$KIT_DIR/ca.crt"
 ADDRESS_FILE="$KIT_DIR/server_address.txt"
 SERVER_OVERRIDE="$2"
 
-# Fallback per l'host: se lo script gira da scripts/ del progetto (non da
-# dentro un kit), usa certs/clients/ + certs/myCA/ + packages/<name>/.
-if { [ ! -f "$CERT_FILE" ] || [ ! -f "$KEY_FILE" ]; } && [ -f "$BASE_DIR/certs/clients/$USERNAME.crt" ]; then
-  echo -e "${CYAN}[INFO]${NC} $USERNAME.crt non trovato accanto allo script, uso certs/clients/ del progetto"
-  CERT_FILE="$BASE_DIR/certs/clients/$USERNAME.crt"
-  KEY_FILE="$BASE_DIR/certs/clients/$USERNAME.key"
-  P12_FILE="$BASE_DIR/certs/clients/$USERNAME.p12"
-  [ -f "$CA_CERT" ] || CA_CERT="$BASE_DIR/certs/myCA/ca.crt"
-  [ -f "$ADDRESS_FILE" ] || ADDRESS_FILE="$BASE_DIR/packages/$USERNAME/server_address.txt"
-fi
-
 if [ ! -f "$CERT_FILE" ] || [ ! -f "$KEY_FILE" ] || [ ! -f "$CA_CERT" ]; then
   echo -e "${RED}[ERROR]${NC} File mancanti. Assicurati che esistano, accanto a questo script:"
   echo "   - $CERT_FILE"
   echo "   - $KEY_FILE"
   echo "   - $CA_CERT"
   echo ""
-  echo "   Se hai ricevuto una cartella da un amico (es. packages/$USERNAME/), quella"
-  echo "   cartella ha GIA' una sua copia di setup_client.sh dentro: entra li' ed"
-  echo "   esegui quella copia, senza passare nomi:"
-  echo "     cd packages/$USERNAME && ./setup_client.sh"
+  echo "   Questo script va lanciato da DENTRO la cartella che hai ricevuto"
+  echo "   (quella con dentro <nome>.crt, <nome>.key, ca.crt), senza spostarlo altrove."
   exit 1
 fi
 
@@ -78,7 +63,7 @@ elif [ -f "$ADDRESS_FILE" ]; then
   SERVER_ADDRESS="$(cat "$ADDRESS_FILE")"
 else
   echo -e "${YELLOW}[WARN]${NC} server_address.txt non trovato, uso localhost:$PORT"
-  echo "   Se il server e' su un'altra macchina: ./setup_client.sh $USERNAME <ip>:<porta>"
+  echo "   Se il server e' su un'altra macchina: bash setup_client.sh $USERNAME <ip>:<porta>"
   SERVER_ADDRESS="localhost:$PORT"
 fi
 
@@ -152,7 +137,7 @@ open_browser() {
     fi
   else
     echo -e "${YELLOW}[WARN]${NC} Nessun server in ascolto su $SERVER_ADDRESS"
-    echo "    Chiedi all'host di avviarlo con: python3 server.py"
+    echo "    Chiedi all'host di avviarlo con: bash server/setup.sh"
     echo "    Poi apri manualmente https://$SERVER_ADDRESS/ (o rilancia questo script)"
   fi
 }

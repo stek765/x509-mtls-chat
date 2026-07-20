@@ -1,30 +1,30 @@
 #!/bin/bash
 
 # Costruisce (o aggiorna) il kit autosufficiente da consegnare a un amico:
-# packages/<name>/ con certificati, CA, indirizzo del server e una copia
-# dello script di setup client, cosi' la cartella funziona ovunque venga
-# spostata. Puoi rilanciarlo in qualsiasi momento per aggiornare solo
-# l'indirizzo del server, senza toccare i certificati.
+# handoff/<name>/ con certificati, CA, indirizzo del server e una copia
+# dello script client, cosi' la cartella funziona ovunque venga spostata.
+# Richiamato automaticamente da add_users.sh per ogni nome; rilancialo da
+# solo per aggiornare l'indirizzo del server, senza toccare i certificati.
 
 USERNAME="$1"
 OVERRIDE_ADDRESS="$2"
 BASE_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 CLIENTS_DIR="$BASE_DIR/certs/clients"
 CA_CERT="$BASE_DIR/certs/myCA/ca.crt"
-PKG_DIR="$BASE_DIR/packages/$USERNAME"
+HANDOFF_DIR="$BASE_DIR/handoff/$USERNAME"
 PORT=5010
 
 RED='\033[0;31m'; GREEN='\033[0;32m'; CYAN='\033[0;36m'; NC='\033[0m'
 
 if [ -z "$USERNAME" ]; then
   echo -e "${RED}[ERROR]${NC} Inserisci un nome utente"
-  echo "Esempio: ./scripts/package_client.sh mario"
+  echo "Esempio: bash server/msg_for_client.sh mario"
   exit 1
 fi
 
 if [ ! -f "$CLIENTS_DIR/$USERNAME.crt" ] || [ ! -f "$CLIENTS_DIR/$USERNAME.key" ] || [ ! -f "$CLIENTS_DIR/$USERNAME.p12" ] || [ ! -f "$CA_CERT" ]; then
-  echo -e "${RED}[ERROR]${NC} Identita' '$USERNAME' non trovata. Esegui prima:"
-  echo "   ./scripts/add_user.sh $USERNAME"
+  echo -e "${RED}[ERROR]${NC} Identita' '$USERNAME' non trovata. Aggiungila prima con:"
+  echo "   bash server/add_users.sh"
   exit 1
 fi
 
@@ -46,20 +46,19 @@ finally:
   SERVER_ADDRESS="$LOCAL_IP:$PORT"
   if [ "$LOCAL_IP" = "127.0.0.1" ]; then
     echo -e "${CYAN}[INFO]${NC} Impossibile rilevare l'IP di rete, uso 127.0.0.1 (solo per test sulla stessa macchina)."
-    echo "   Se serve un indirizzo specifico: ./scripts/package_client.sh $USERNAME <ip>:<porta>"
+    echo "   Se serve un indirizzo specifico: bash server/msg_for_client.sh $USERNAME <ip>:<porta>"
   fi
 fi
 
-mkdir -p "$PKG_DIR"
-cp "$CLIENTS_DIR/$USERNAME.crt" "$PKG_DIR/"
-cp "$CLIENTS_DIR/$USERNAME.key" "$PKG_DIR/"
-cp "$CLIENTS_DIR/$USERNAME.p12" "$PKG_DIR/"
-cp "$CA_CERT" "$PKG_DIR/"
-cp "$BASE_DIR/scripts/setup_client.sh" "$PKG_DIR/setup_client.sh"
-chmod +x "$PKG_DIR/setup_client.sh"
-echo "$SERVER_ADDRESS" > "$PKG_DIR/server_address.txt"
+mkdir -p "$HANDOFF_DIR"
+cp "$CLIENTS_DIR/$USERNAME.crt" "$HANDOFF_DIR/"
+cp "$CLIENTS_DIR/$USERNAME.key" "$HANDOFF_DIR/"
+cp "$CLIENTS_DIR/$USERNAME.p12" "$HANDOFF_DIR/"
+cp "$CA_CERT" "$HANDOFF_DIR/"
+cp "$BASE_DIR/client/setup_client.sh" "$HANDOFF_DIR/setup_client.sh"
+echo "$SERVER_ADDRESS" > "$HANDOFF_DIR/server_address.txt"
 
-cat > "$PKG_DIR/README.txt" <<EOF
+cat > "$HANDOFF_DIR/README.txt" <<EOF
 Welcome, $USERNAME.
 
 You've received a secure authentication package. This folder is
@@ -73,10 +72,10 @@ It contains:
 - ca.crt              : The CA certificate to authenticate the server
 - server_address.txt  : Where the server is (host:port)
 - setup_client.sh     : Run this from inside this folder, no arguments needed:
-                            ./setup_client.sh
+                            bash setup_client.sh
 - README.txt          : This file
 
 Need help? Contact your system administrator.
 EOF
 
-echo -e "${GREEN}[OK]${NC} Kit pronto in packages/$USERNAME/ (indirizzo server: $SERVER_ADDRESS)"
+echo -e "${GREEN}[OK]${NC} Kit pronto in handoff/$USERNAME/ (indirizzo server: $SERVER_ADDRESS)"

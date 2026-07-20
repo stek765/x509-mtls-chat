@@ -246,6 +246,12 @@
     .bubble-row.theirs .bubble { background: var(--bg-elevated); border: 1px solid var(--border); color: var(--text); border-bottom-left-radius: 4px; }
     .bubble-row.system .bubble { background: transparent; color: var(--text-muted); font-size: 0.78rem; font-style: italic; }
 
+    .bubble-file { display: flex; align-items: center; gap: 0.5rem; text-decoration: none; color: inherit; }
+    .bubble-file svg { flex-shrink: 0; }
+    .bubble-file span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 220px; }
+    .bubble-row.mine .bubble-file:hover span { text-decoration: underline; }
+    .bubble-row.theirs .bubble-file:hover span { text-decoration: underline; color: var(--accent-2); }
+
     .composer, .upload-bar {
       flex-shrink: 0; width: 100%; max-width: 680px; margin: 0 auto;
       display: flex; align-items: center; gap: 0.55rem;
@@ -401,7 +407,7 @@
           </div>
           <div style="display:flex; align-items:center; gap:0.5rem;">
             <button type="button" class="icon-btn" id="files-btn" aria-label="File condivisi" title="File condivisi">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
               <span class="badge" id="files-count"></span>
             </button>
             <div class="menu-wrap">
@@ -452,35 +458,7 @@
           </div>
         </div>
 
-        <div class="files-column" id="files-list">
-          {% for f in files %}
-            {% if not f.endswith('.sig') %}
-              <div class="file-row">
-                <div class="file-main">
-                  <a href="/files/{{ f }}" target="_blank" class="file-name" title="{{ f }}">{{ f }}</a>
-                  {% if f.endswith('.wav') %}
-                    <audio controls>
-                      <source src="/files/{{ f }}" type="audio/wav">
-                    </audio>
-                  {% endif %}
-                </div>
-                {% if f + '.sig' in files %}
-                  <div class="file-menu-wrap sig-menu-wrap">
-                    <button type="button" class="icon-btn small sig-btn" aria-label="Firma digitale" title="Firma digitale">
-                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg>
-                    </button>
-                    <div class="dropdown sig-dropdown">
-                      <a href="/files/{{ f }}.sig" target="_blank" class="dropdown-item">Scarica firma (.sig)</a>
-                      <button type="button" class="dropdown-item copy-cmd" data-cmd="python3 scripts/integrity_check.py {{ f }} {{ f }}.sig certs/myServer/server.crt">Copia comando di verifica</button>
-                    </div>
-                  </div>
-                {% else %}
-                  <span class="muted">non firmato</span>
-                {% endif %}
-              </div>
-            {% endif %}
-          {% endfor %}
-        </div>
+        <div class="files-column" id="files-list"></div>
 
         <form action="/upload" method="post" enctype="multipart/form-data" class="upload-bar">
           <input type="file" name="file" required>
@@ -493,9 +471,7 @@
     </div>
   </div>
 
-  <form action="/upload" method="post" enctype="multipart/form-data" id="chat-attach-form" style="display:none;">
-    <input type="file" name="file" id="chat-attach-input">
-  </form>
+  <input type="file" id="chat-attach-input" style="display:none;">
 
   <div class="toast" id="toast"></div>
 
@@ -517,6 +493,15 @@
       return String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
     }
 
+    const fileClipSvg = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>';
+
+    function bubbleContent(msg) {
+      if (msg.attachment) {
+        return `<a class="bubble-file" href="/files/${encodeURIComponent(msg.attachment)}" target="_blank" title="${escapeHtml(msg.attachment)}">${fileClipSvg}<span>${escapeHtml(msg.attachment)}</span></a>`;
+      }
+      return escapeHtml(msg.text);
+    }
+
     function renderMessages(msgs) {
       const atBottom = chatBox.scrollHeight - chatBox.scrollTop - chatBox.clientHeight < 80;
       chatBox.innerHTML = "";
@@ -526,7 +511,7 @@
         row.className = "bubble-row " + (mine ? "mine" : "theirs");
         row.innerHTML = `
           <div class="bubble-meta">${escapeHtml(msg.sender)} &middot; ${escapeHtml(msg.time)}</div>
-          <div class="bubble">${escapeHtml(msg.text)}</div>`;
+          <div class="bubble">${bubbleContent(msg)}</div>`;
         chatBox.appendChild(row);
       });
       if (atBottom || !msgs.length) chatBox.scrollTop = chatBox.scrollHeight;
@@ -637,10 +622,46 @@
       });
     }
 
-    // ---------- files count ----------
-    const fileRows = document.querySelectorAll(".file-row");
-    document.getElementById("files-count-label").textContent = fileRows.length + " file disponibili";
-    document.getElementById("files-count").textContent = fileRows.length || "";
+    // ---------- files list (drawer "File condivisi") ----------
+    const filesList = document.getElementById("files-list");
+
+    function renderFiles(files) {
+      document.getElementById("files-count-label").textContent = files.length + " file disponibili";
+      document.getElementById("files-count").textContent = files.length || "";
+
+      filesList.innerHTML = files.map(f => `
+        <div class="file-row">
+          <div class="file-main">
+            <a href="/files/${encodeURIComponent(f.name)}" target="_blank" class="file-name" title="${escapeHtml(f.name)}">${escapeHtml(f.name)}</a>
+            ${f.is_audio ? `<audio controls><source src="/files/${encodeURIComponent(f.name)}" type="audio/wav"></audio>` : ""}
+          </div>
+          ${f.has_sig ? `
+            <div class="file-menu-wrap sig-menu-wrap">
+              <button type="button" class="icon-btn small sig-btn" aria-label="Firma digitale" title="Firma digitale">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg>
+              </button>
+              <div class="dropdown sig-dropdown">
+                <a href="/files/${encodeURIComponent(f.name)}.sig" target="_blank" class="dropdown-item">Scarica firma (.sig)</a>
+                <button type="button" class="dropdown-item copy-cmd" data-cmd="python3 client/integrity_check.py ~/Downloads/${escapeHtml(f.name)} ~/Downloads/${escapeHtml(f.name)}.sig certs/myServer/server.crt">Copia comando di verifica</button>
+              </div>
+            </div>
+          ` : `<span class="muted">non firmato</span>`}
+        </div>
+      `).join("");
+
+      filesList.querySelectorAll(".sig-menu-wrap").forEach(wrap => {
+        setupMenu(wrap.querySelector(".sig-btn"), wrap.querySelector(".sig-dropdown"));
+      });
+      filesList.querySelectorAll(".copy-cmd").forEach(btn => {
+        btn.addEventListener("click", () => {
+          navigator.clipboard.writeText(btn.dataset.cmd).then(() => showToast("Comando copiato negli appunti"));
+        });
+      });
+    }
+
+    function loadFiles() {
+      fetch("/api/files").then(r => r.json()).then(renderFiles);
+    }
 
     // ---------- files drawer open/close ----------
     const filesDrawer = document.getElementById("files-drawer");
@@ -652,12 +673,25 @@
     filesBackdrop.addEventListener("click", closeFilesDrawer);
     document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeFilesDrawer(); });
 
-    // ---------- attach-from-composer -> uploads via hidden form ----------
+    // ---------- attach-from-composer -> invia il file come messaggio nella chat attiva ----------
+    const chatAttachInput = document.getElementById("chat-attach-input");
     document.getElementById("chat-attach-btn").addEventListener("click", () => {
-      document.getElementById("chat-attach-input").click();
+      chatAttachInput.click();
     });
-    document.getElementById("chat-attach-input").addEventListener("change", (e) => {
-      if (e.target.files.length) document.getElementById("chat-attach-form").submit();
+    chatAttachInput.addEventListener("change", (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const body = new FormData();
+      body.append("file", file);
+      fetch(`/api/conversations/${activeConversationId}/attachments`, { method: "POST", body })
+        .then(r => { if (!r.ok) throw new Error("upload failed"); })
+        .then(() => {
+          loadMessages(activeConversationId);
+          loadConversations();
+          loadFiles();
+        })
+        .catch(() => showToast("Invio del file non riuscito"))
+        .finally(() => { chatAttachInput.value = ""; });
     });
 
     // ---------- hero -> app transition ----------
@@ -700,6 +734,7 @@
     loadConversations();
     loadMessages(GENERAL_CONV_ID);
     refreshNewChatMenu();
+    loadFiles();
 
     // ---------- dropdown menus ----------
     function setupMenu(btn, menu, upward) {
@@ -715,9 +750,6 @@
     setupMenu(document.getElementById("files-menu-btn"), document.getElementById("files-menu"));
     setupMenu(document.getElementById("new-chat-btn"), document.getElementById("new-chat-menu"));
     document.getElementById("new-chat-btn").addEventListener("click", refreshNewChatMenu);
-    document.querySelectorAll(".sig-menu-wrap").forEach(wrap => {
-      setupMenu(wrap.querySelector(".sig-btn"), wrap.querySelector(".sig-dropdown"));
-    });
     document.addEventListener("click", () => {
       document.querySelectorAll(".dropdown.open").forEach(d => d.classList.remove("open"));
     });
@@ -734,11 +766,6 @@
       clearTimeout(toastTimer);
       toastTimer = setTimeout(() => toast.classList.remove("show"), 2200);
     }
-    document.querySelectorAll(".copy-cmd").forEach(btn => {
-      btn.addEventListener("click", () => {
-        navigator.clipboard.writeText(btn.dataset.cmd).then(() => showToast("Comando copiato negli appunti"));
-      });
-    });
 
     // ---------- animated particle mesh (hero only) ----------
     (function () {

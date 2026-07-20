@@ -4,6 +4,6 @@
 /serverStuff/chat.db
 /users.txt
 /certs
-/packages
+/handoff
 *.pyc
 __pycache__/
