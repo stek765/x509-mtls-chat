@@ -321,6 +321,58 @@
     .file-menu-wrap .dropdown { right: 0; min-width: 220px; }
     .muted { color: var(--text-muted); font-size: 0.78rem; }
 
+    /* ---- modal (nuovo gruppo) ---- */
+
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(3, 3, 5, 0.6); backdrop-filter: blur(2px);
+      opacity: 0; pointer-events: none; transition: opacity .3s ease; z-index: 40;
+    }
+    .modal-backdrop.open { opacity: 1; pointer-events: auto; }
+
+    .modal {
+      position: fixed; top: 50%; left: 50%; width: min(380px, 90vw); max-height: 80vh;
+      background: var(--bg-raised); border: 1px solid var(--border); border-radius: 16px;
+      box-shadow: 0 30px 60px -20px rgba(0,0,0,0.7); z-index: 41;
+      display: flex; flex-direction: column;
+      opacity: 0; transform: translate(-50%, -50%) scale(0.97); pointer-events: none;
+      transition: opacity .2s ease, transform .2s ease;
+    }
+    .modal.open { opacity: 1; transform: translate(-50%, -50%) scale(1); pointer-events: auto; }
+
+    .modal-header {
+      flex-shrink: 0; display: flex; align-items: center; justify-content: space-between;
+      padding: 1rem 1.1rem; border-bottom: 1px solid var(--border);
+    }
+    .modal-header h2 { margin: 0; font-family: var(--font-display); font-weight: 600; font-size: 1rem; }
+    .modal-body { padding: 1rem 1.1rem; overflow-y: auto; }
+    .modal-footer { flex-shrink: 0; padding: 0.9rem 1.1rem; border-top: 1px solid var(--border); display: flex; justify-content: flex-end; }
+
+    .modal-body input[type="text"] {
+      width: 100%; padding: 0.7rem 0.9rem; margin-bottom: 0.9rem;
+      border: 1px solid var(--border); border-radius: 10px;
+      background: var(--bg-elevated); color: var(--text);
+      font-family: var(--font-sans); font-size: 0.9rem;
+    }
+    .modal-body input[type="text"]:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 4px rgba(124, 108, 255, 0.18); }
+
+    .group-user-row {
+      display: flex; align-items: center; gap: 0.65rem; padding: 0.5rem 0.35rem;
+      border-radius: 8px; cursor: pointer; transition: background .15s ease;
+    }
+    .group-user-row:hover { background: var(--bg-elevated); }
+    .group-user-row input[type="checkbox"] { width: 16px; height: 16px; accent-color: var(--accent); }
+    .group-user-row span { font-size: 0.88rem; }
+
+    .pill-btn {
+      padding: 0.65rem 1.3rem; border: none; border-radius: 999px;
+      background: var(--accent); color: #fff;
+      font-family: var(--font-sans); font-size: 0.85rem; font-weight: 600; cursor: pointer;
+      transition: filter .15s ease, transform .15s ease;
+    }
+    .pill-btn:hover { filter: brightness(1.1); }
+    .pill-btn:active { transform: scale(0.97); }
+    .pill-btn:disabled { opacity: 0.5; cursor: not-allowed; filter: none; }
+
     #upload-input { display: none; }
     #chat-attach-input { display: none; }
 
@@ -473,6 +525,23 @@
 
   <input type="file" id="chat-attach-input" style="display:none;">
 
+  <div class="modal-backdrop" id="group-modal-backdrop"></div>
+  <div class="modal" id="group-modal" aria-label="Nuovo gruppo">
+    <div class="modal-header">
+      <h2>Nuovo gruppo</h2>
+      <button type="button" class="icon-btn small" id="group-modal-close" aria-label="Chiudi">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
+    </div>
+    <div class="modal-body">
+      <input type="text" id="group-name-input" placeholder="Nome del gruppo" autocomplete="off">
+      <div id="group-user-list"></div>
+    </div>
+    <div class="modal-footer">
+      <button type="button" class="pill-btn" id="group-create-btn" disabled>Crea gruppo</button>
+    </div>
+  </div>
+
   <div class="toast" id="toast"></div>
 
   <script>
@@ -539,9 +608,11 @@
 
       document.querySelectorAll(".conv-item").forEach(i => i.classList.toggle("active", Number(i.dataset.id) === id));
       chatTitle.textContent = name;
-      chatSubtitle.textContent = type === "group"
+      chatSubtitle.textContent = id === GENERAL_CONV_ID
         ? "{{ ssid or 'rete sconosciuta' }} · mTLS"
-        : "Chat privata · mTLS";
+        : type === "group"
+          ? "Chat di gruppo · mTLS"
+          : "Chat privata · mTLS";
 
       loadMessages(id);
       if (window.matchMedia("(max-width: 760px)").matches) {
@@ -602,9 +673,16 @@
     function refreshNewChatMenu() {
       fetch("/api/users").then(r => r.json()).then(users => {
         const menu = document.getElementById("new-chat-menu");
-        menu.innerHTML = users.length
+        const groupItem = `<button type="button" class="dropdown-item" id="new-group-item">+ Nuovo gruppo</button>`;
+        const dmItems = users.length
           ? users.map(u => `<button type="button" class="dropdown-item" data-user="${escapeHtml(u)}">${escapeHtml(u)}</button>`).join("")
           : `<span class="dropdown-item muted">Nessun altro utente autorizzato</span>`;
+        menu.innerHTML = groupItem + dmItems;
+
+        document.getElementById("new-group-item").addEventListener("click", () => {
+          menu.classList.remove("open");
+          openGroupModal(users);
+        });
         menu.querySelectorAll("[data-user]").forEach(btn => {
           btn.addEventListener("click", () => {
             fetch("/api/conversations/dm", {
@@ -621,6 +699,65 @@
         });
       });
     }
+
+    // ---------- new group modal ----------
+    const groupModal = document.getElementById("group-modal");
+    const groupModalBackdrop = document.getElementById("group-modal-backdrop");
+    const groupNameInput = document.getElementById("group-name-input");
+    const groupUserList = document.getElementById("group-user-list");
+    const groupCreateBtn = document.getElementById("group-create-btn");
+
+    function updateGroupCreateBtn() {
+      const checked = groupUserList.querySelectorAll("input[type=checkbox]:checked").length;
+      groupCreateBtn.disabled = !groupNameInput.value.trim() || checked < 2;
+    }
+
+    function openGroupModal(users) {
+      groupNameInput.value = "";
+      groupUserList.innerHTML = users.length
+        ? users.map(u => `
+            <label class="group-user-row">
+              <input type="checkbox" value="${escapeHtml(u)}">
+              <span>${escapeHtml(u)}</span>
+            </label>`).join("")
+        : `<span class="muted">Nessun altro utente autorizzato</span>`;
+      groupUserList.querySelectorAll("input[type=checkbox]").forEach(cb => {
+        cb.addEventListener("change", updateGroupCreateBtn);
+      });
+      updateGroupCreateBtn();
+      groupModal.classList.add("open");
+      groupModalBackdrop.classList.add("open");
+      groupNameInput.focus();
+    }
+
+    function closeGroupModal() {
+      groupModal.classList.remove("open");
+      groupModalBackdrop.classList.remove("open");
+    }
+
+    groupNameInput.addEventListener("input", updateGroupCreateBtn);
+    document.getElementById("group-modal-close").addEventListener("click", closeGroupModal);
+    groupModalBackdrop.addEventListener("click", closeGroupModal);
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeGroupModal(); });
+
+    groupCreateBtn.addEventListener("click", () => {
+      const name = groupNameInput.value.trim();
+      const usernames = Array.from(groupUserList.querySelectorAll("input[type=checkbox]:checked")).map(cb => cb.value);
+      if (!name || usernames.length < 2) return;
+      groupCreateBtn.disabled = true;
+      fetch("/api/conversations/group", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name, usernames })
+      })
+        .then(r => { if (!r.ok) throw new Error("create failed"); return r.json(); })
+        .then(conv => {
+          closeGroupModal();
+          loadConversations();
+          selectConversation(conv.id, conv.name, conv.type);
+        })
+        .catch(() => { showToast("Creazione del gruppo non riuscita"); updateGroupCreateBtn(); });
+    });
 
     // ---------- files list (drawer "File condivisi") ----------
     const filesList = document.getElementById("files-list");

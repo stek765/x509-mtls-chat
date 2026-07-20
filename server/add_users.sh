@@ -54,6 +54,9 @@ while true; do
     -out "$CLIENTS_DIR/$USERNAME.p12" \
     -passout pass:
 
+  # garantisce newline finale prima di appendere, altrimenti l'ultima riga esistente
+  # si concatenerebbe con lo username appena aggiunto
+  [ -s "$BASE_DIR/users.txt" ] && [ -z "$(tail -c1 "$BASE_DIR/users.txt")" ] || echo >> "$BASE_DIR/users.txt"
   echo "$USERNAME" >> "$BASE_DIR/users.txt"
   rm "$CLIENTS_DIR/$USERNAME.csr"
 

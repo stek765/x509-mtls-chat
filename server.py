@@ -143,7 +143,7 @@ def can_access_conversation(db, conv_id, username):
     conv = db.execute("SELECT * FROM conversations WHERE id = ?", (conv_id,)).fetchone()
     if not conv:
         return False
-    if conv['type'] == 'group':
+    if conv_id == GENERAL_CONV_ID:
         return True
     row = db.execute(
         "SELECT 1 FROM participants WHERE conversation_id = ? AND username = ?",
@@ -212,9 +212,9 @@ def api_conversations():
     convs += db.execute("""
         SELECT c.* FROM conversations c
         JOIN participants p ON p.conversation_id = c.id
-        WHERE c.type = 'dm' AND p.username = ?
+        WHERE c.type IN ('dm', 'group') AND c.id != ? AND p.username = ?
         ORDER BY c.id DESC
-    """, (me,)).fetchall()
+    """, (GENERAL_CONV_ID, me)).fetchall()
 
     result = []
     for c in convs:
@@ -275,6 +275,35 @@ def api_start_dm():
         db.commit()
     db.close()
     return jsonify({'id': conv_id, 'name': target, 'type': 'dm'})
+
+
+# === Crea un gruppo selettivo (solo alcuni utenti autorizzati, non "Chat generale") ===
+@app.route("/api/conversations/group", methods=['POST'])
+def api_create_group():
+    if 'username' not in session:
+        return jsonify({'error': 'unauthorized'}), 403
+    me = session['username']
+    payload = request.get_json(silent=True) or {}
+    name = (payload.get('name') or '').strip()
+    requested = payload.get('usernames') or []
+
+    allowed = load_allowed_users()
+    members = {u for u in requested if u in allowed and u != me}
+    if not name or len(members) < 2:
+        return jsonify({'error': 'invalid group'}), 400
+    members.add(me)
+
+    db = get_db()
+    cur = db.execute(
+        "INSERT INTO conversations (type, name, created_at) VALUES ('group', ?, ?)",
+        (name, datetime.now().isoformat())
+    )
+    conv_id = cur.lastrowid
+    for u in members:
+        db.execute("INSERT INTO participants (conversation_id, username) VALUES (?, ?)", (conv_id, u))
+    db.commit()
+    db.close()
+    return jsonify({'id': conv_id, 'name': name, 'type': 'group'})
 
 
 # === Messaggi di una conversazione ===
