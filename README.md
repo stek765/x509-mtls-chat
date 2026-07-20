@@ -309,7 +309,7 @@ The browser will prompt for which client identity to present — each person pic
 | `./scripts/init_ca.sh` | Create the CA (`ca.key`/`ca.crt`) and the server certificate. Run once. |
 | `./scripts/add_user.sh <name>` | Issue a new client certificate (`.crt`/`.key`/`.p12`), authorize `<name>` in `users.txt`, build `packages/<name>/` |
 | `./scripts/package_client.sh <name>` | (Re)build the self-contained kit in `packages/<name>/` — certs, CA, current server address, a copy of `setup_client.sh`. Called automatically by `add_user.sh`; re-run standalone to refresh the server address without touching certificates. |
-| `./scripts/setup_client.sh <name>` | Import `<name>`'s identity into the OS trust store (Keychain on macOS, NSS on Linux), trust the CA, open the browser |
+| `./scripts/setup_client.sh [name] [host:port]` | Import identity into the OS trust store (Keychain on macOS, NSS on Linux), trust the CA, open the browser. When run with no arguments from inside a kit directory, auto-detects the username from the `.crt` file. `[host:port]` overrides the bundled `server_address.txt`. |
 | `./scripts/remove_user.sh <name>` | Revoke access: delete certs, delete `packages/<name>/`, remove from `users.txt`, remove the identity from the OS trust store |
 | `python3 scripts/integrity_check.py <file> <sig> <cert>` | Verify a downloaded file's signature offline |
 | `python3 server.py` | Start the HTTPS server with mutual TLS enforced |
@@ -334,8 +334,8 @@ X-509_authorized_websocket_chat/
 │   ├── myCA/                 # ca.key (trust root, keep offline), ca.crt
 │   ├── myServer/              # server.key, server.crt (CN=localhost)
 │   └── clients/               # <user>.key, <user>.crt, <user>.p12 per authorized user
-├── packages/                 # Ready-to-hand-out bundles: <user>.crt + .key + .p12 + ca.crt + README.txt
-├── scripts/                  # init_ca.sh, add_user.sh, remove_user.sh, setup_client.sh, integrity_check.py
+├── packages/                 # Ready-to-hand-out bundles: <user>.crt + .key + .p12 + ca.crt + setup_client.sh + server_address.txt + README.txt
+├── scripts/                  # init_ca.sh, add_user.sh, package_client.sh, remove_user.sh, setup_client.sh, integrity_check.py
 ├── serverStuff/
 │   ├── templates/            # index.html — landing, chat UI, files drawer
 │   ├── uploads/              # uploaded files + their <file>.sig signatures
