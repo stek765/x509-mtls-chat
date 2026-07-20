@@ -28,10 +28,14 @@ openssl req -new -key "$CLIENTS_DIR/$USERNAME.key" \
   -out "$CLIENTS_DIR/$USERNAME.csr" \
   -subj "/C=IT/ST=Italy/L=Verona/O=Stek/OU=client/CN=$USERNAME"
 
-# === Firma la CSR con la CA ===
+# === Firma la CSR con la CA (con extendedKeyUsage = clientAuth, richiesto da Safari/macOS) ===
+EXT_FILE="$(mktemp)"
+echo "extendedKeyUsage = clientAuth" > "$EXT_FILE"
 openssl x509 -req -in "$CLIENTS_DIR/$USERNAME.csr" \
   -CA "$CA_CERT" -CAkey "$CA_KEY" -CAcreateserial \
-  -out "$CLIENTS_DIR/$USERNAME.crt" -days 365 -sha256
+  -out "$CLIENTS_DIR/$USERNAME.crt" -days 365 -sha256 \
+  -extfile "$EXT_FILE"
+rm "$EXT_FILE"
 
 # === Aggiungi utente al file autorizzati ===
 echo "$USERNAME" >> "$BASE_DIR/users.txt"

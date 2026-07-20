@@ -2,9 +2,10 @@
 
 # Questo script inizializza una CA locale e genera un certificato per un server
 
-CA_DIR="../certs/myCA"
-CERTS_DIR="../certs"
-mkdir -p "$CA_DIR" "$CERTS_DIR"
+BASE_DIR="$(cd "$(dirname "$0")/.." && pwd)"  # va nella cartella superiore rispetto a /scripts
+CA_DIR="$BASE_DIR/certs/myCA"
+CERTS_DIR="$BASE_DIR/certs"
+mkdir -p "$CA_DIR" "$CERTS_DIR/myServer"
 
 CA_KEY="$CA_DIR/ca.key"
 CA_CERT="$CA_DIR/ca.crt"

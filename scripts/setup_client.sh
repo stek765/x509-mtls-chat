@@ -4,7 +4,7 @@
 # e apre Safari per la connessione al server locale.
 
 USERNAME="$1"
-BASE_DIR="$(pwd)/.."
+BASE_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 CLIENTS_DIR="$BASE_DIR/certs/clients"
 CA_CERT="$BASE_DIR/certs/myCA/ca.crt"
 CERT_FILE="$CLIENTS_DIR/$USERNAME.crt"
@@ -25,22 +25,14 @@ if [ ! -f "$CERT_FILE" ] || [ ! -f "$KEY_FILE" ] || [ ! -f "$CA_CERT" ]; then
   exit 1
 fi
 
-# === Controlla se certificato utente è già nel portachiavi ===
-IS_IMPORTED=$(security find-certificate -c "$USERNAME" ~/Library/Keychains/login.keychain-db 2>/dev/null)
+# === Importa certificato e chiave (idempotente: se già presenti, l'errore "duplicate" è innocuo) ===
+security import "$CERT_FILE" -k ~/Library/Keychains/login.keychain-db -T /Applications/Safari.app && \
+  echo "✅ Certificato $USERNAME.crt importato" || \
+  echo "ℹ️  Certificato $USERNAME.crt già presente o non importabile"
 
-if [ -n "$IS_IMPORTED" ]; then
-  echo "ℹ️  Certificato già presente. Salto importazione."
-else
-  # === Importa certificato ===
-  security import "$CERT_FILE" -k ~/Library/Keychains/login.keychain-db -T /Applications/Safari.app && \
-    echo "✅ Certificato $USERNAME.crt importato" || \
-    echo "❌ Errore nell'importazione del certificato $USERNAME.crt"
-
-  # === Importa chiave privata ===
-  security import "$KEY_FILE" -k ~/Library/Keychains/login.keychain-db -T /Applications/Safari.app && \
-    echo "✅ Chiave privata $USERNAME.key importata" || \
-    echo "❌ Errore nell'importazione della chiave privata"
-fi
+security import "$KEY_FILE" -k ~/Library/Keychains/login.keychain-db -T /Applications/Safari.app && \
+  echo "✅ Chiave privata $USERNAME.key importata" || \
+  echo "ℹ️  Chiave privata $USERNAME.key già presente o non importabile"
 
 # === Verifica se la CA è già trusted ===
 CA_HASH=$(openssl x509 -noout -in "$CA_CERT" -fingerprint -sha1 | cut -d= -f2)
