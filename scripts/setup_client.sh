@@ -63,6 +63,11 @@ if [ ! -f "$CERT_FILE" ] || [ ! -f "$KEY_FILE" ] || [ ! -f "$CA_CERT" ]; then
   echo "   - $CERT_FILE"
   echo "   - $KEY_FILE"
   echo "   - $CA_CERT"
+  echo ""
+  echo "   Se hai ricevuto una cartella da un amico (es. packages/$USERNAME/), quella"
+  echo "   cartella ha GIA' una sua copia di setup_client.sh dentro: entra li' ed"
+  echo "   esegui quella copia, senza passare nomi:"
+  echo "     cd packages/$USERNAME && ./setup_client.sh"
   exit 1
 fi
 
