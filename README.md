@@ -249,7 +249,7 @@ Five identities total here: you + the three friends who'll share the group chat 
 ./scripts/add_user.sh andrea
 ```
 
-Each one gets a CA-signed certificate, a `.p12` bundle, an entry in `users.txt`, and a ready-to-hand-out folder in `packages/<name>/` (`<name>.crt`, `<name>.key`, `<name>.p12`, `ca.crt`, `README.txt`).
+Each one gets a CA-signed certificate, a `.p12` bundle, an entry in `users.txt`, and a ready-to-hand-out folder in `packages/<name>/` (`<name>.crt`, `<name>.key`, `<name>.p12`, `ca.crt`, `setup_client.sh`, `server_address.txt`, `README.txt`).
 
 ### 3. Start the HTTPS server (mutual TLS)
 
