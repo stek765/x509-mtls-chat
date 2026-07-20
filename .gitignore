@@ -1,5 +1,9 @@
 *.DS_Store
-/serverStuff
+/serverStuff/uploads
+/serverStuff/chat.txt
+/serverStuff/chat.db
 /users.txt
 /certs
 /packages
+*.pyc
+__pycache__/

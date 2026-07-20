@@ -1,8 +1,7 @@
 # Local Sharing CHAT&FILES — Secure LAN Communication
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-![Server](https://img.shields.io/badge/server-Linux_%7C_macOS-blue)
-![Client_setup](https://img.shields.io/badge/client_setup-macOS_only-lightgrey)
+![Platform](https://img.shields.io/badge/platform-Linux_%7C_macOS-blue)
 ![Python](https://img.shields.io/badge/python-3-blue)
 
 ![CA-signed mutual TLS authorization flow](docs/screenshots/x509-chat.svg)
@@ -67,7 +66,7 @@ flowchart TB
             CAroot["ca.crt (trust anchor)"]
         end
         Users["users.txt<br/>who's allowed in"]
-        Chat["chat.txt<br/>live group chat log"]
+        Chat["chat.db (SQLite)<br/>group chat + 1:1 DMs"]
         Uploads["uploads/<br/>shared files, each with<br/>a .sig signature"]
     end
 
@@ -80,7 +79,7 @@ flowchart TB
 
 Nothing here talks to the internet. The CA, the server, and every client identity are generated *on your machine* with `openssl`, entirely offline.
 
-Once a client's certificate clears the mTLS handshake, it's authorized against `users.txt`, and from there the app is really just two features living behind that same authenticated session: **a live group chat** (messages appended to `chat.txt`, polled by every connected browser) and **a signed file-sharing area** (every upload gets signed server-side with `server.key`, producing the matching `.sig` next to it in `uploads/`) — detailed in their own sections below.
+Once a client's certificate clears the mTLS handshake, it's authorized against `users.txt`, and from there the app is really just two features living behind that same authenticated session: **chat** — one shared group ("Chat generale," open to everyone in `users.txt`) plus 1:1 DMs between any two authorized users, stored in `chat.db` (SQLite) and polled by every connected browser — and **a signed file-sharing area** (every upload gets signed server-side with `server.key`, producing the matching `.sig` next to it in `uploads/`) — detailed in their own sections below.
 
 ---
 
@@ -107,8 +106,8 @@ This mirrors exactly how a corporate/internal PKI works (or how HTTPS works on t
 
 1. `ca.key` / `ca.crt` — the **root of trust**. Whoever holds `ca.key` can mint identities. `add_user.sh` never touches this key directly except to sign a CSR.
 2. For the **server**, `init_ca.sh` generates `server.key` + a CSR + `server.crt` signed by the CA, with `CN=localhost`.
-3. For each **client** (`add_user.sh <name>`), the same happens with `CN=<name>` and `extendedKeyUsage = clientAuth` — this extension is what makes Safari/macOS Keychain treat the certificate as usable for *client authentication* rather than just decoration.
-4. The client package (`packages/<name>/`) ships `<name>.crt`, `<name>.key`, and a copy of `ca.crt` — everything needed to both authenticate *as* that user and to trust the server.
+3. For each **client** (`add_user.sh <name>`), the same happens with `CN=<name>` and `extendedKeyUsage = clientAuth` — this extension is what makes browsers/OS trust stores (Safari on macOS, Firefox/Chrome on Linux) treat the certificate as usable for *client authentication* rather than just decoration.
+4. The client package (`packages/<name>/`) ships `<name>.crt`, `<name>.key`, `<name>.p12` (the same cert+key bundled together, for tools that only accept PKCS#12), and a copy of `ca.crt` — everything needed to both authenticate *as* that user and to trust the server.
 
 Because both server and clients are signed by the *same* CA, they can validate each other without any external authority.
 
@@ -119,7 +118,7 @@ Because both server and clients are signed by the *same* CA, they can validate e
 Not quite — and the difference matters, so it's worth being precise about it.
 
 - **SSH TOFU**: the first time you connect, you accept the *server's raw public key* on faith and pin it in `known_hosts`. There's no third party vouching for it — trust is established purely by "I saw it first and nothing looked wrong."
-- **This project**: trust is established by an explicit **PKI hierarchy**, not by first-contact pinning. The client doesn't trust the server because it happened to see its certificate first — it trusts it because the certificate is **signed by a CA it was explicitly configured to trust** (`ca.crt`, delivered out-of-band in the `packages/<name>/` folder, imported into Keychain by `setup_client.sh`).
+- **This project**: trust is established by an explicit **PKI hierarchy**, not by first-contact pinning. The client doesn't trust the server because it happened to see its certificate first — it trusts it because the certificate is **signed by a CA it was explicitly configured to trust** (`ca.crt`, delivered out-of-band in the `packages/<name>/` folder, imported into the OS trust store by `setup_client.sh`).
 
 Where the two models *do* rhyme: in both cases, the very first act of trust happens **out-of-band** (you `scp` a key, or here you hand someone their `packages/<name>/` folder in person / over an already-trusted channel), and after that, the protocol enforces it automatically. If someone else's traffic shows up presenting a different key/cert, both systems reject it outright.
 
@@ -228,16 +227,9 @@ Under the hood (`scripts/integrity_check.py`) this loads `server.crt`, pulls its
 
 ## Setup
 
-You can have this running in under 5 minutes.
+Walkthrough for a realistic scenario: you're hosting, and you want to talk to three friends in the shared group chat plus have a private 1:1 with a fourth. You can have this running in under 5 minutes.
 
-### 1. Clone the repository
-
-```bash
-git clone https://github.com/stek765/Local_sharing_CHATeFILES.git
-cd Local_sharing_CHATeFILES
-```
-
-### 2. Initialize your private CA + server certificate
+### 1. Initialize your private CA + server certificate (once)
 
 ```bash
 ./scripts/init_ca.sh
@@ -245,37 +237,69 @@ cd Local_sharing_CHATeFILES
 
 Creates `certs/myCA/ca.key` + `ca.crt` (the trust root) and a CA-signed `certs/myServer/server.crt`/`server.key` (`CN=localhost`).
 
-### 3. Add a user (e.g. `mario`)
+### 2. Create an identity for yourself and for each friend
+
+Five identities total here: you + the three friends who'll share the group chat + the fourth you'll DM privately.
 
 ```bash
-./scripts/add_user.sh mario
+./scripts/add_user.sh stefano
+./scripts/add_user.sh marco
+./scripts/add_user.sh luca
+./scripts/add_user.sh giulia
+./scripts/add_user.sh andrea
 ```
 
-Generates `mario.key` + a CA-signed `mario.crt` (`extendedKeyUsage=clientAuth`), adds `mario` to `users.txt`, and bundles everything a client needs into `packages/mario/` (`mario.crt`, `mario.key`, `ca.crt`, `README.txt`). Hand this folder to `mario` over a channel you already trust (AirDrop, USB, in person) — this is the out-of-band trust bootstrap described [above](#is-this-really-tofu-like-ssh).
+Each one gets a CA-signed certificate, a `.p12` bundle, an entry in `users.txt`, and a ready-to-hand-out folder in `packages/<name>/` (`<name>.crt`, `<name>.key`, `<name>.p12`, `ca.crt`, `README.txt`).
 
-### 4. Start the HTTPS server (mutual TLS)
+### 3. Start the HTTPS server (mutual TLS)
 
 ```bash
 python3 server.py
 ```
 
-Listens on `https://0.0.0.0:5010` and will reject any connection that doesn't present a certificate signed by your CA.
+Listens on `https://0.0.0.0:5010` — note the local IP it prints (e.g. `https://192.168.1.23:5010`); that's the address anyone not on the same machine will use. Keep this running for as long as you all want to chat.
 
-### 5. Install the certificate and open the app (macOS)
+### 4. Hand each friend their package, out-of-band
 
-```bash
-./scripts/setup_client.sh mario
+AirDrop, a USB stick, in person — **never** email or an untrusted channel, since `packages/<name>/` contains that person's private key. Each friend gets *only* their own folder, never anyone else's.
+
+If your friend is on a **different machine** than the one that ran `add_user.sh`, they need two things side by side, in this layout:
+
+```
+<any folder>/
+├── scripts/setup_client.sh
+└── packages/<name>/         # their package: <name>.crt, <name>.key, <name>.p12, ca.crt
 ```
 
-Imports `mario.crt` + `mario.key` into the macOS login Keychain (so Safari/Chrome can use them for client auth), trusts `ca.crt` as a root CA if it isn't already, then opens `https://localhost:5010/` in Safari — the browser will prompt you to pick the `mario` identity for the connection.
+`setup_client.sh` normally reads certificates from `certs/clients/` (where `add_user.sh` puts them on *your* machine). If that path doesn't exist, it automatically falls back to `packages/<name>/` next to it — so their package folder alone is enough, as long as it sits under `packages/<name>/` relative to the script.
 
-### 6. From any other device on the LAN
+If you're just testing locally as one of the users you created (e.g. running everything on your own machine), you don't need to move `packages/<name>/` anywhere — `certs/clients/<name>.*` already exists from step 2, so `setup_client.sh <name>` works as-is from the project root.
+
+### 5. Each friend installs their own certificate
+
+```bash
+./scripts/setup_client.sh <name>
+```
+
+The script detects the OS and does the right thing:
+
+- **macOS**: imports `<name>.crt` + `<name>.key` into the login Keychain, trusts `ca.crt` as a root CA if needed, then — if more than one browser is installed — pops up a native macOS dialog asking which one to open.
+- **Linux**: imports `<name>.p12` into the shared NSS certificate database at `~/.pki/nssdb` (read by Firefox and Chrome/Chromium) via `certutil`/`pk12util`, and trusts `ca.crt` in the system CA store too. Requires `libnss3-tools` (Debian/Ubuntu), `nss-tools` (Fedora), or `nss` (Arch).
+
+If a friend is on a different machine, send them `scripts/setup_client.sh` + their `packages/<name>/` folder and have them run it there — or skip the script entirely and import `<name>.p12` by hand into their browser's certificate manager.
+
+### 6. Everyone opens the app and picks their identity
 
 ```
 https://<server-local-ip>:5010
 ```
 
-...will only work if that device has already imported a valid client certificate + key issued by your CA (steps 3 and 5, run for that device/user).
+The browser will prompt for which client identity to present — each person picks their own. From inside the app: **"Chat generale"** is already shared automatically by everyone in `users.txt`, so that's where you talk to the three friends in the group. For the private 1:1 with the fourth friend, click **+** in the sidebar and pick their name to open a DM.
+
+### Two things worth knowing before you start
+
+- **This is LAN-only by design.** Everyone needs to be on the same Wi-Fi/local network as the machine running `server.py` (or reach it over a VPN you've set up yourself — port-forwarding it to the internet is not a supported or recommended use of this project).
+- **"Chat generale" isn't selective.** Anyone you authorize with `add_user.sh` can see and use it — there's no way to give three people a group chat that's hidden from a fourth authorized user. Only 1:1 DMs are scoped to their two participants. If you need multiple *selective* group chats, that's a bigger change to the data model (see [Honest limitations](#honest-limitations)) — not built here.
 
 ---
 
@@ -284,9 +308,9 @@ https://<server-local-ip>:5010
 | Script | Purpose |
 |---|---|
 | `./scripts/init_ca.sh` | Create the CA (`ca.key`/`ca.crt`) and the server certificate. Run once. |
-| `./scripts/add_user.sh <name>` | Issue a new client certificate, authorize `<name>` in `users.txt`, build `packages/<name>/` |
-| `./scripts/setup_client.sh <name>` | Import `<name>`'s cert/key into macOS Keychain, trust the CA, open Safari |
-| `./scripts/remove_user.sh <name>` | Revoke access: delete certs, delete `packages/<name>/`, remove from `users.txt`, remove from Keychain |
+| `./scripts/add_user.sh <name>` | Issue a new client certificate (`.crt`/`.key`/`.p12`), authorize `<name>` in `users.txt`, build `packages/<name>/` |
+| `./scripts/setup_client.sh <name>` | Import `<name>`'s identity into the OS trust store (Keychain on macOS, NSS on Linux), trust the CA, open the browser |
+| `./scripts/remove_user.sh <name>` | Revoke access: delete certs, delete `packages/<name>/`, remove from `users.txt`, remove the identity from the OS trust store |
 | `python3 scripts/integrity_check.py <file> <sig> <cert>` | Verify a downloaded file's signature offline |
 | `python3 server.py` | Start the HTTPS server with mutual TLS enforced |
 
@@ -298,24 +322,24 @@ https://<server-local-ip>:5010
 ./scripts/remove_user.sh mario
 ```
 
-This deletes `mario`'s certificate/key/`.p12`, removes `packages/mario/`, strips `mario` from `users.txt`, and removes the identity from the macOS login Keychain. Note: `mario`'s certificate is not cryptographically revoked (no CRL/OCSP is maintained — see [limitations](#honest-limitations)) — access is cut via the `users.txt` authorization check on the very next request, not via certificate revocation.
+This deletes `mario`'s certificate/key/`.p12`, removes `packages/mario/`, strips `mario` from `users.txt`, and removes the identity from the OS trust store (macOS login Keychain, or the NSS database on Linux). Note: `mario`'s certificate is not cryptographically revoked (no CRL/OCSP is maintained — see [limitations](#honest-limitations)) — access is cut via the `users.txt` authorization check on the very next request, not via certificate revocation.
 
 ---
 
 ## Project structure
 
 ```
-Local_sharing_CHATeFILES/
+X-509_authorized_websocket_chat/
 ├── certs/                    # PKI material — CA, server, and client keys/certs (NEVER commit real keys)
 │   ├── myCA/                 # ca.key (trust root, keep offline), ca.crt
 │   ├── myServer/              # server.key, server.crt (CN=localhost)
-│   └── clients/               # <user>.key, <user>.crt per authorized user
-├── packages/                 # Ready-to-hand-out bundles: <user>.crt + .key + ca.crt + README.txt
+│   └── clients/               # <user>.key, <user>.crt, <user>.p12 per authorized user
+├── packages/                 # Ready-to-hand-out bundles: <user>.crt + .key + .p12 + ca.crt + README.txt
 ├── scripts/                  # init_ca.sh, add_user.sh, remove_user.sh, setup_client.sh, integrity_check.py
 ├── serverStuff/
-│   ├── templates/            # index.html — chat + file list + signature/preview UI
+│   ├── templates/            # index.html — landing, chat UI, files drawer
 │   ├── uploads/              # uploaded files + their <file>.sig signatures
-│   └── chat.txt              # plaintext chat log
+│   └── chat.db               # SQLite: conversations, participants, messages
 ├── docs/screenshots/         # README images
 ├── server.py                 # Flask app + mutual-TLS HTTPS server
 ├── users.txt                 # authorization allow-list (CN values)
@@ -332,8 +356,10 @@ This is a hands-on security learning project, not a hardened production system. 
 - **`certs/` and `packages/` contain real private keys once generated** and are excluded via `.gitignore` — if you fork/restructure this project, double-check they stay excluded before your first `git add`. Never commit real private keys to a public repo.
 - **`app.secret_key = 'supersegreto'`** is hardcoded in `server.py`. Flask uses it to sign session cookies; a hardcoded secret means anyone with the source (i.e. anyone, since it's public on GitHub) could forge a session cookie. It doesn't bypass the mutual-TLS layer (you still need a valid client cert to reach any route), but it should be a random value from an environment variable in anything beyond a learning project.
 - **No certificate revocation list (CRL/OCSP).** "Removing" a user only removes them from the `users.txt` authorization check — their certificate remains cryptographically valid until its 365-day expiry. Fine for a LAN tool among trusted people; not fine if you need instant, cryptographic revocation.
-- **File signatures prove server provenance, not per-user authorship.** Every upload is signed with the *server's* key, so a signature tells you "this exact file passed through this server," not "user X uploaded it" (the chat log records the uploader by session, but that claim isn't itself signed).
-- **The automation scripts (`setup_client.sh`, Keychain import/trust) are macOS-only.** Linux/Windows clients can still connect — you'd just import `<name>.crt`/`<name>.key` into the browser's certificate store manually.
+- **File signatures prove server provenance, not per-user authorship.** Every upload is signed with the *server's* key, so a signature tells you "this exact file passed through this server," not "user X uploaded it" (messages record the sender by session, but that claim isn't itself signed).
+- **"Chat generale" is one shared group open to everyone in `users.txt`, not a selective multi-group system.** Every authorized user can see and use it — there's no way to carve out a group chat visible to only some of them. Only 1:1 DMs are scoped to their two participants. Supporting real, selective multi-person groups would mean extending `participants` beyond DMs to group conversations too (a moderate change, not built here).
+- **The trust-store automation covers macOS and Linux only.** Windows clients can still connect — just import `<name>.p12` into the browser/OS certificate store manually (double-clicking a `.p12` launches the Windows certificate import wizard).
+- **The Linux path assumes NSS-based cert storage** (`~/.pki/nssdb`, shared by Firefox and Chrome/Chromium). Browsers that manage certificates differently (e.g. some Chromium builds configured to use a different backend) may need manual import of `<name>.p12` instead.
 - **`ca.key` sits on disk in `certs/myCA/`**, not in an HSM or offline vault. Anyone who reads that file can mint valid identities for this CA. Fine for a LAN among people you already trust; not a model to copy for anything bigger.
 
 ---
@@ -342,7 +368,8 @@ This is a hands-on security learning project, not a hardened production system. 
 
 - Python 3 (`pip install flask pyopenssl cryptography`)
 - OpenSSL (CLI)
-- macOS (for the Keychain-based automation in `setup_client.sh` / `remove_user.sh`) — the server and manual client setup work anywhere
+- Linux or macOS — `server.py`, `init_ca.sh`, and `add_user.sh` are pure Python/OpenSSL/bash and run on either
+- On Linux, `setup_client.sh`/`remove_user.sh` need the NSS command-line tools for automatic browser trust: `libnss3-tools` (Debian/Ubuntu), `nss-tools` (Fedora), or `nss` (Arch) — without them you can still import `<name>.p12` into the browser manually
 - A shared LAN/Wi-Fi network
 
 ---

@@ -34,7 +34,7 @@ openssl genrsa -out "$CA_KEY" 4096
 openssl req -x509 -new -nodes -key "$CA_KEY" \
   -sha256 -days 3650 \
   -out "$CA_CERT" \
-  -subj "/C=IT/ST=Italy/L=Verona/O=Stek/OU=CA/CN=LocalCA"
+  -subj "/C=XX/ST=Cyberspace/L=Night City/O=Cypherpunk Collective/OU=Root Trust Authority/CN=GhostShell Root CA"
 
 echo -e "${GREEN}[OK]${NC} CA inizializzata in $CA_DIR"
 
@@ -44,7 +44,7 @@ openssl genrsa -out "$SERVER_KEY" 2048
 # === Genera richiesta di firma (CSR) per il server ===
 openssl req -new -key "$SERVER_KEY" \
   -out "$SERVER_CSR" \
-  -subj "/C=IT/ST=Italy/L=Verona/O=Stek/OU=Server/CN=localhost"
+  -subj "/C=XX/ST=Cyberspace/L=Night City/O=Cypherpunk Collective/OU=Edge Node/CN=localhost"
 
 # === Firma la richiesta del server con la CA ===
 openssl x509 -req -in "$SERVER_CSR" \

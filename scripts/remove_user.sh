@@ -1,10 +1,10 @@
 #!/bin/bash
 
-# Questo script rimuove un utente e i suoi certificati dal sistema
-# e dal portachiavi di macOS.
+# Questo script rimuove un utente, i suoi certificati e la sua identità dal
+# trust store del sistema operativo (macOS Keychain, o NSS su Linux).
 
 USERNAME="$1"
-BASE_DIR="$(pwd)/.."
+BASE_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 CLIENTS_DIR="$BASE_DIR/certs/clients"
 PACKAGES_DIR="$BASE_DIR/packages"
 USERS_FILE="$BASE_DIR/users.txt"
@@ -33,11 +33,20 @@ if [ -f "$USERS_FILE" ]; then
   echo -e "${CYAN}[INFO]${NC} Rimosso $USERNAME da $(basename "$USERS_FILE")"
 fi
 
-# === Rimuovi certificato e chiave dal portachiavi login ===
-security delete-certificate -c "$USERNAME" ~/Library/Keychains/login.keychain-db 2>/dev/null && \
-  echo -e "${CYAN}[INFO]${NC} Certificato $USERNAME rimosso dal portachiavi login"
+# === Rimuovi l'identità dal trust store del sistema operativo ===
+OS="$(uname -s)"
 
-security delete-identity -s "$USERNAME" ~/Library/Keychains/login.keychain-db 2>/dev/null && \
-  echo -e "${CYAN}[INFO]${NC} Chiave privata $USERNAME rimossa dal portachiavi login"
+if [ "$OS" = "Darwin" ]; then
+  security delete-certificate -c "$USERNAME" ~/Library/Keychains/login.keychain-db 2>/dev/null && \
+    echo -e "${CYAN}[INFO]${NC} Certificato $USERNAME rimosso dal portachiavi login"
+
+  security delete-identity -s "$USERNAME" ~/Library/Keychains/login.keychain-db 2>/dev/null && \
+    echo -e "${CYAN}[INFO]${NC} Chiave privata $USERNAME rimossa dal portachiavi login"
+
+elif [ "$OS" = "Linux" ] && command -v certutil >/dev/null 2>&1; then
+  NSSDB="$HOME/.pki/nssdb"
+  certutil -D -d "sql:$NSSDB" -n "$USERNAME" 2>/dev/null && \
+    echo -e "${CYAN}[INFO]${NC} Identità $USERNAME rimossa dal database NSS (Firefox/Chrome)"
+fi
 
 echo -e "${GREEN}[OK]${NC} Utente $USERNAME rimosso con successo"
