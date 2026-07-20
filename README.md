@@ -188,7 +188,7 @@ This is exactly what you see in the file list of the web UI:
 Each row is a file (e.g. `menu.pdf`); the **Firma** column links to `<file>.sig` whenever a matching signature exists next to it (`serverStuff/templates/index.html` only renders that link if `f + '.sig'` is present in the uploads folder). Concretely:
 
 - The signature is produced with `openssl dgst -sha256 -sign server.key`, i.e. **RSASSA-PKCS1-v1_5 over a SHA-256 digest of the raw file bytes**, using the **server's** private key (not the uploader's — the guarantee here is "this file passed through and was recorded by *this* server," not "this specific user signed it").
-- Anyone who has `server.crt` (public, safe to share — it's already in every `packages/<name>/` folder) can verify that signature **without ever contacting the server again**, offline, even after the file has been copied elsewhere.
+- Anyone who has `server.crt` (public, safe to share — it lives in `certs/myServer/` on the host where the server is running) can verify that signature **without ever contacting the server again**, offline, even after the file has been copied elsewhere.
 - A mismatch (wrong signature, or a file byte flipped after signing) makes verification fail loudly — that's the **integrity** guarantee.
 
 ## Verifying a file's signature yourself
@@ -270,6 +270,7 @@ If your server's network address changes after you've already handed out kits (y
 ```bash
 ./scripts/package_client.sh <name>
 ```
+
 and re-send the updated `packages/<name>/` folder.
 
 ### 5. Each friend installs their own certificate
@@ -280,7 +281,7 @@ From *inside* their `packages/<name>/` folder:
 ./setup_client.sh
 ```
 
-No name to type — it finds its own certificate next to it. Before touching anything in your system's trust store, it explains what it's about to do and why, and asks `[Y/n]`. The script detects the OS and does the right thing:
+No name to type — it finds its own certificate next to it. Before touching anything in your system's trust store, it explains what it's about to do and why, and asks before each step (defaulting to proceed, except the curl/wget-only Linux system-store step, which defaults to skip). The script detects the OS and does the right thing:
 
 - **macOS**: imports `<name>.crt` + `<name>.key` into the login Keychain, trusts `ca.crt` as a root CA if needed, then — if more than one browser is installed — pops up a native macOS dialog asking which one to open.
 - **Linux**: imports `<name>.p12` into the shared NSS certificate database at `~/.pki/nssdb` (read by Firefox and Chrome/Chromium) via `certutil`/`pk12util`, and trusts `ca.crt` in the system CA store too. Requires `libnss3-tools` (Debian/Ubuntu), `nss-tools` (Fedora), or `nss` (Arch).
