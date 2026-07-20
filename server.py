@@ -34,6 +34,19 @@ def get_ssid():
         return None
     return None
 
+
+# === Funzione per recuperare l'indirizzo IP locale della LAN ===
+def get_lan_ip():
+    import socket
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        s.connect(("8.8.8.8", 80))
+        return s.getsockname()[0]
+    except OSError:
+        return "127.0.0.1"
+    finally:
+        s.close()
+
 # === Percorsi di base ===
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 UPLOAD_FOLDER = os.path.join(BASE_DIR, "serverStuff/uploads")
@@ -389,6 +402,9 @@ if __name__ == '__main__':
     context.load_cert_chain(certfile=SERVER_CERT, keyfile=SERVER_KEY)
     context.load_verify_locations(cafile=CA_CERT)
     context.verify_mode = ssl.CERT_REQUIRED
+
+    local_ip = get_lan_ip()
+    print(f"\033[0;32m[OK]\033[0m Server in ascolto su https://{local_ip}:5010 (e su https://localhost:5010 in locale)")
 
     # Avvia il server Flask su HTTPS con autenticazione a 2 vie
     app.run(
