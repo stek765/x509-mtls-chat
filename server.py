@@ -65,7 +65,7 @@ def index():
     # Salva l'utente in sessione se non già autenticato
     if session.get('username') != cn:
         session['username'] = cn
-        print(f"🔐 Autenticato: {cn}")
+        print(f"\033[0;36m[INFO]\033[0m Autenticato: {cn}")
 
     # Controlla se l'utente è autorizzato (presente nel file users.txt)
     if os.path.exists(USERS_FILE):

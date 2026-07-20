@@ -1,3 +1,5 @@
 *.DS_Store
 /serverStuff
 /users.txt
+/certs
+/packages

@@ -14,12 +14,14 @@ SERVER_KEY="$CERTS_DIR/myServer/server.key"
 SERVER_CSR="$CERTS_DIR/myServer/server.csr"
 SERVER_CERT="$CERTS_DIR/myServer/server.crt"
 
+RED='\033[0;31m'; GREEN='\033[0;32m'; YELLOW='\033[0;33m'; CYAN='\033[0;36m'; NC='\033[0m'
+
 # === Controlla se esistono già ===
 if [ -f "$CA_KEY" ] || [ -f "$CA_CERT" ]; then
-  echo "⚠️  CA già esistente in $CA_DIR"
-  read -p "❓ Vuoi sovrascrivere la CA? [y/N]: " confirm
+  echo -e "${YELLOW}[WARN]${NC} CA già esistente in $CA_DIR"
+  read -p "Vuoi sovrascrivere la CA? [y/N]: " confirm
   if [[ "$confirm" != "y" && "$confirm" != "Y" ]]; then
-    echo "⏹️  Annullato"
+    echo -e "${CYAN}[INFO]${NC} Annullato"
     exit 1
   fi
   rm -f "$CA_KEY" "$CA_CERT" "$SERVER_KEY" "$SERVER_CSR" "$SERVER_CERT"
@@ -34,7 +36,7 @@ openssl req -x509 -new -nodes -key "$CA_KEY" \
   -out "$CA_CERT" \
   -subj "/C=IT/ST=Italy/L=Verona/O=Stek/OU=CA/CN=LocalCA"
 
-echo "✅ CA inizializzata in $CA_DIR"
+echo -e "${GREEN}[OK]${NC} CA inizializzata in $CA_DIR"
 
 # === Genera chiave privata del server ===
 openssl genrsa -out "$SERVER_KEY" 2048
@@ -49,4 +51,4 @@ openssl x509 -req -in "$SERVER_CSR" \
   -CA "$CA_CERT" -CAkey "$CA_KEY" -CAcreateserial \
   -out "$SERVER_CERT" -days 825 -sha256
 
-echo "✅ Certificato server firmato e generato in $CERTS_DIR"
+echo -e "${GREEN}[OK]${NC} Certificato server firmato e generato in $CERTS_DIR"

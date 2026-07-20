@@ -6,6 +6,10 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding
 from cryptography import x509
 
+GREEN = "\033[0;32m"
+RED = "\033[0;31m"
+NC = "\033[0m"
+
 def verify_signature(file_path, sig_path, cert_path):
     # 1. Carica il contenuto del file
     with open(file_path, 'rb') as f:
@@ -29,9 +33,9 @@ def verify_signature(file_path, sig_path, cert_path):
             padding.PKCS1v15(),
             hashes.SHA256()
         )
-        print("✅ Firma valida: il file è integro e autentico.")
+        print(f"{GREEN}[OK]{NC} Firma valida: il file è integro e autentico.")
     except Exception as e:
-        print("❌ Firma NON valida!")
+        print(f"{RED}[ERROR]{NC} Firma NON valida!")
         print(f"   Dettagli: {e}")
 
 if __name__ == "__main__":

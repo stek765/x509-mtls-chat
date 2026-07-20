@@ -10,15 +10,17 @@ PKG_DIR="$BASE_DIR/packages/$USERNAME"
 CA_CERT="$CERTS_DIR/ca.crt"
 CA_KEY="$CERTS_DIR/ca.key"
 
+RED='\033[0;31m'; GREEN='\033[0;32m'; NC='\033[0m'
+
 # === Controlli iniziali ===
 if [ -z "$USERNAME" ]; then
-  echo "❌ Inserisci un nome utente"
-  echo "👉 Esempio: ./add_user.sh mario"
+  echo -e "${RED}[ERROR]${NC} Inserisci un nome utente"
+  echo "Esempio: ./add_user.sh mario"
   exit 1
 fi
 
 if [ ! -f "$CA_CERT" ] || [ ! -f "$CA_KEY" ]; then
-  echo "❌ CA non trovata in $CERTS_DIR"
+  echo -e "${RED}[ERROR]${NC} CA non trovata in $CERTS_DIR"
   exit 1
 fi
 
@@ -48,7 +50,7 @@ cp "$CA_CERT" "$PKG_DIR/"
 
 # === Crea README.txt ===
 cat > "$PKG_DIR/README.txt" <<EOF
-✅ Welcome, $USERNAME!
+Welcome, $USERNAME.
 
 You've received a secure authentication package.
 
@@ -58,12 +60,12 @@ It contains:
 - ca.crt        : The CA certificate to authenticate the server
 - README.txt    : This file
 
-👉 To connect securely, ask the administrator for help with installation or use the provided setup tools if available.
+To connect securely, ask the administrator for help with installation or use the provided setup tools if available.
 
-🧠 Need help? Contact your system administrator.
+Need help? Contact your system administrator.
 EOF
 
 # === Cleanup ===
 rm "$CLIENTS_DIR/$USERNAME.csr"
 
-echo "✅ User $USERNAME added and package created in packages/$USERNAME/"
+echo -e "${GREEN}[OK]${NC} User $USERNAME added and package created in packages/$USERNAME/"
