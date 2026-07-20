@@ -263,30 +263,29 @@ Listens on `https://0.0.0.0:5010` — note the local IP it prints (e.g. `https:/
 
 AirDrop, a USB stick, in person — **never** email or an untrusted channel, since `packages/<name>/` contains that person's private key. Each friend gets *only* their own folder, never anyone else's.
 
-If your friend is on a **different machine** than the one that ran `add_user.sh`, they need two things side by side, in this layout:
+`packages/<name>/` is a **self-contained kit** — it already has its own copy of the setup script and the server's current address baked in. Your friend can drop it anywhere on their machine; nothing needs to sit next to a `scripts/` folder.
 
+If your server's network address changes after you've already handed out kits (you moved, restarted the router, switched Wi-Fi), refresh them without touching certificates:
+
+```bash
+./scripts/package_client.sh <name>
 ```
-<any folder>/
-├── scripts/setup_client.sh
-└── packages/<name>/         # their package: <name>.crt, <name>.key, <name>.p12, ca.crt
-```
-
-`setup_client.sh` normally reads certificates from `certs/clients/` (where `add_user.sh` puts them on *your* machine). If that path doesn't exist, it automatically falls back to `packages/<name>/` next to it — so their package folder alone is enough, as long as it sits under `packages/<name>/` relative to the script.
-
-If you're just testing locally as one of the users you created (e.g. running everything on your own machine), you don't need to move `packages/<name>/` anywhere — `certs/clients/<name>.*` already exists from step 2, so `setup_client.sh <name>` works as-is from the project root.
+and re-send the updated `packages/<name>/` folder.
 
 ### 5. Each friend installs their own certificate
 
+From *inside* their `packages/<name>/` folder:
+
 ```bash
-./scripts/setup_client.sh <name>
+./setup_client.sh
 ```
 
-The script detects the OS and does the right thing:
+No name to type — it finds its own certificate next to it. Before touching anything in your system's trust store, it explains what it's about to do and why, and asks `[Y/n]`. The script detects the OS and does the right thing:
 
 - **macOS**: imports `<name>.crt` + `<name>.key` into the login Keychain, trusts `ca.crt` as a root CA if needed, then — if more than one browser is installed — pops up a native macOS dialog asking which one to open.
 - **Linux**: imports `<name>.p12` into the shared NSS certificate database at `~/.pki/nssdb` (read by Firefox and Chrome/Chromium) via `certutil`/`pk12util`, and trusts `ca.crt` in the system CA store too. Requires `libnss3-tools` (Debian/Ubuntu), `nss-tools` (Fedora), or `nss` (Arch).
 
-If a friend is on a different machine, send them `scripts/setup_client.sh` + their `packages/<name>/` folder and have them run it there — or skip the script entirely and import `<name>.p12` by hand into their browser's certificate manager.
+If a friend is on a **different machine**, just send them the whole `packages/<name>/` folder (however you like — it doesn't need to be paired with the rest of the project) and have them run `./setup_client.sh` from inside it.
 
 ### 6. Everyone opens the app and picks their identity
 
@@ -309,6 +308,7 @@ The browser will prompt for which client identity to present — each person pic
 |---|---|
 | `./scripts/init_ca.sh` | Create the CA (`ca.key`/`ca.crt`) and the server certificate. Run once. |
 | `./scripts/add_user.sh <name>` | Issue a new client certificate (`.crt`/`.key`/`.p12`), authorize `<name>` in `users.txt`, build `packages/<name>/` |
+| `./scripts/package_client.sh <name>` | (Re)build the self-contained kit in `packages/<name>/` — certs, CA, current server address, a copy of `setup_client.sh`. Called automatically by `add_user.sh`; re-run standalone to refresh the server address without touching certificates. |
 | `./scripts/setup_client.sh <name>` | Import `<name>`'s identity into the OS trust store (Keychain on macOS, NSS on Linux), trust the CA, open the browser |
 | `./scripts/remove_user.sh <name>` | Revoke access: delete certs, delete `packages/<name>/`, remove from `users.txt`, remove the identity from the OS trust store |
 | `python3 scripts/integrity_check.py <file> <sig> <cert>` | Verify a downloaded file's signature offline |
@@ -361,6 +361,7 @@ This is a hands-on security learning project, not a hardened production system. 
 - **The trust-store automation covers macOS and Linux only.** Windows clients can still connect — just import `<name>.p12` into the browser/OS certificate store manually (double-clicking a `.p12` launches the Windows certificate import wizard).
 - **The Linux path assumes NSS-based cert storage** (`~/.pki/nssdb`, shared by Firefox and Chrome/Chromium). Browsers that manage certificates differently (e.g. some Chromium builds configured to use a different backend) may need manual import of `<name>.p12` instead.
 - **`ca.key` sits on disk in `certs/myCA/`**, not in an HSM or offline vault. Anyone who reads that file can mint valid identities for this CA. Fine for a LAN among people you already trust; not a model to copy for anything bigger.
+- **The server address baked into a kit is a snapshot at packaging time.** If the host's network changes after kits were already handed out, existing kits still point at the old address — re-run `./scripts/package_client.sh <name>` and redistribute. The IP is auto-detected via the OS routing table (works offline, no admin rights needed) but can pick the wrong interface on a multi-homed host (VPN active, multiple NICs); pass an explicit `host:port` as a second argument to override.
 
 ---
 
