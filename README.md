@@ -5,6 +5,8 @@
 ![Client_setup](https://img.shields.io/badge/client_setup-macOS_only-lightgrey)
 ![Python](https://img.shields.io/badge/python-3-blue)
 
+![CA-signed mutual TLS authorization flow](docs/screenshots/x509-chat.svg)
+
 **Local Sharing** is a self-hosted, local-first web app for chatting and exchanging files over a LAN — with **no accounts, no passwords, and no third-party servers**.
 
 Instead of a username/password, every person who can connect holds an **X.509 client certificate** issued by a **private Certificate Authority (CA)** that you run yourself. The server only speaks TLS to clients that present a certificate signed by that CA (**mutual TLS**), and every file that gets uploaded is **digitally signed** by the server so recipients can prove it wasn't tampered with in transit or at rest.
