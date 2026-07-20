@@ -6,7 +6,6 @@ USERNAME="$1"
 BASE_DIR="$(cd "$(dirname "$0")/.." && pwd)"  # va nella cartella superiore rispetto a /scripts
 CLIENTS_DIR="$BASE_DIR/certs/clients"
 CERTS_DIR="$BASE_DIR/certs/myCA"
-PKG_DIR="$BASE_DIR/packages/$USERNAME"
 CA_CERT="$CERTS_DIR/ca.crt"
 CA_KEY="$CERTS_DIR/ca.key"
 
@@ -56,33 +55,10 @@ openssl pkcs12 -export \
 # === Aggiungi utente al file autorizzati ===
 echo "$USERNAME" >> "$BASE_DIR/users.txt"
 
-# === Prepara pacchetto utente ===
-mkdir -p "$PKG_DIR"
-cp "$CLIENTS_DIR/$USERNAME.crt" "$PKG_DIR/"
-cp "$CLIENTS_DIR/$USERNAME.key" "$PKG_DIR/"
-cp "$CLIENTS_DIR/$USERNAME.p12" "$PKG_DIR/"
-cp "$CA_CERT" "$PKG_DIR/"
-
-# === Crea README.txt ===
-cat > "$PKG_DIR/README.txt" <<EOF
-Welcome, $USERNAME.
-
-You've received a secure authentication package.
-
-It contains:
-- $USERNAME.crt : Your client certificate
-- $USERNAME.key : Your private key
-- $USERNAME.p12 : Cert + key bundled together (empty password), for browsers
-                   that only accept PKCS#12 import (Firefox, Chrome on Linux)
-- ca.crt        : The CA certificate to authenticate the server
-- README.txt    : This file
-
-To connect securely, ask the administrator for help with installation or use the provided setup tools if available.
-
-Need help? Contact your system administrator.
-EOF
-
 # === Cleanup ===
 rm "$CLIENTS_DIR/$USERNAME.csr"
 
-echo -e "${GREEN}[OK]${NC} User $USERNAME added and package created in packages/$USERNAME/"
+echo -e "${GREEN}[OK]${NC} User $USERNAME added"
+
+# === Costruisci il kit da consegnare (certificati + IP server + script) ===
+"$BASE_DIR/scripts/package_client.sh" "$USERNAME"
