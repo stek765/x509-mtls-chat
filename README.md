@@ -83,7 +83,7 @@ flowchart TB
 
 Nothing here talks to the internet. The CA, the server, and every client identity are generated *on your machine* with `openssl`, entirely offline.
 
-Once a client's certificate clears the mTLS handshake, it's authorized against `users.txt`, and from there the app is really just two features living behind that same authenticated session: **chat** — one shared group ("Chat generale," open to everyone in `users.txt`), plus custom groups and 1:1 DMs scoped to whichever authorized users you pick, all stored in `chat.db` (SQLite) and polled by every connected browser — and **a signed file-sharing area** (every upload gets signed server-side with `server.key`, producing the matching `.sig` next to it in `uploads/`) — detailed in their own sections below.
+Once a client's certificate clears the mTLS handshake, it's authorized against `users.txt`, and from there the app is really just two features living behind that same authenticated connection: **chat** — one shared group ("Chat generale," open to everyone in `users.txt`), plus custom groups and 1:1 DMs scoped to whichever authorized users you pick, all stored in `chat.db` (SQLite) and polled by every connected browser — and **a signed file-sharing area** (every upload gets signed server-side with `server.key`, producing the matching `.sig` next to it in `uploads/`; attachments sent inside a chat go to `uploads/conv_<id>/` and only that chat's members can download them) — detailed in their own sections below.
 
 ---
 
@@ -151,14 +151,14 @@ sequenceDiagram
     S->>C: TLS handshake complete, HTTP begins
     C->>S: GET /
     Note over S: Extract CN from client cert (peer cert)<br/>Check CN ∈ users.txt
-    S->>C: 200 OK — chat + file UI (session bound to CN)
+    S->>C: 200 OK — chat + file UI (identity = CN, re-read on every request)
 ```
 
 What this looks like in the code (`server.py`):
 
 - `ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)` + `context.verify_mode = ssl.CERT_REQUIRED` — the TLS layer itself refuses to complete a handshake with any client that can't present a certificate signed by `ca.crt`. **This happens before a single line of Flask/HTTP code runs.**
 - A custom `PeerCertWSGIRequestHandler` pulls the verified peer certificate out of the raw socket and exposes it to Flask as `SSL_CLIENT_CERT`.
-- The `/` route then parses the certificate's **CN** with `pyOpenSSL` and cross-checks it against `users.txt` — this is the **authorization** step, separate from (and after) the **authentication** the TLS handshake already guaranteed.
+- On **every request** the server reads the **CN** of the certificate the handshake just verified and cross-checks it against `users.txt` (there is no session cookie to steal or forge) — this is the **authorization** step, separate from (and after) the **authentication** the TLS handshake already guaranteed.
 
 That two-step split matters operationally: if you need to revoke someone immediately, you don't have to touch certificates or CRLs — deleting their line from `users.txt` (what `server/remove_user.sh` does) locks them out on their very next request, even though their certificate is technically still valid until it expires.
 
@@ -283,7 +283,7 @@ This deletes `mario`'s certificate/key/`.p12`, removes `handoff/mario/`, strips 
 ## Project structure
 
 ```
-X-509_authorized_websocket_chat/
+x509-mtls-chat/
 ├── certs/                    # PKI material — CA, server, and client keys/certs (NEVER commit real keys)
 │   ├── myCA/                 # ca.key (trust root, keep offline), ca.crt
 │   ├── myServer/              # server.key, server.crt (CN=localhost)
@@ -293,7 +293,7 @@ X-509_authorized_websocket_chat/
 ├── client/                    # The friend-facing source of truth: setup_client.sh, integrity_check.py
 ├── serverStuff/
 │   ├── templates/            # index.html — landing, chat UI, files drawer
-│   ├── uploads/              # uploaded files + their <file>.sig signatures
+│   ├── uploads/              # shared files + their <file>.sig; conv_<id>/ holds each chat's attachments
 │   └── chat.db               # SQLite: conversations, participants, messages
 ├── docs/screenshots/         # README images
 ├── server.py                 # Flask app + mutual-TLS HTTPS server
@@ -310,9 +310,8 @@ This is a hands-on security learning project, not a hardened production system. 
 
 - **This is LAN-only by design.** Everyone needs to be on the same Wi-Fi/local network as the machine running `server.py` (or reach it over a VPN you've set up yourself — port-forwarding it to the internet is not a supported or recommended use of this project).
 - **`certs/` and `handoff/` contain real private keys once generated** and are excluded via `.gitignore` — if you fork/restructure this project, double-check they stay excluded before your first `git add`. Never commit real private keys to a public repo.
-- **`app.secret_key = 'supersegreto'`** is hardcoded in `server.py`. Flask uses it to sign session cookies; a hardcoded secret means anyone with the source (i.e. anyone, since it's public on GitHub) could forge a session cookie. It doesn't bypass the mutual-TLS layer (you still need a valid client cert to reach any route), but it should be a random value from an environment variable in anything beyond a learning project.
 - **No certificate revocation list (CRL/OCSP).** "Removing" a user only removes them from the `users.txt` authorization check — their certificate remains cryptographically valid until its 365-day expiry. Fine for a LAN tool among trusted people; not fine if you need instant, cryptographic revocation.
-- **File signatures prove server provenance, not per-user authorship.** Every upload is signed with the *server's* key, so a signature tells you "this exact file passed through this server," not "user X uploaded it" (messages record the sender by session, but that claim isn't itself signed).
+- **File signatures prove server provenance, not per-user authorship.** Every upload is signed with the *server's* key, so a signature tells you "this exact file passed through this server," not "user X uploaded it" (messages record the sender by certificate CN, but that claim isn't itself signed).
 - **The trust-store automation covers macOS and Linux only.** Windows clients can still connect — just import `<name>.p12` into the browser/OS certificate store manually (double-clicking a `.p12` launches the Windows certificate import wizard).
 - **The Linux path assumes NSS-based cert storage** (`~/.pki/nssdb`, shared by Firefox and Chrome/Chromium). Browsers that manage certificates differently (e.g. some Chromium builds configured to use a different backend) may need manual import of `<name>.p12` instead.
 - **`ca.key` sits on disk in `certs/myCA/`**, not in an HSM or offline vault. Anyone who reads that file can mint valid identities for this CA. Fine for a LAN among people you already trust; not a model to copy for anything bigger.
@@ -323,7 +322,7 @@ This is a hands-on security learning project, not a hardened production system. 
 
 ## Requirements
 
-- Python 3 (`pip install flask pyopenssl cryptography`)
+- Python 3 (`pip install flask cryptography`)
 - OpenSSL (CLI)
 - Linux or macOS — `server.py` and everything in `server/` is pure Python/OpenSSL/bash and runs on either
 - On Linux, `setup_client.sh`/`server/remove_user.sh` need the NSS command-line tools for automatic browser trust: `libnss3-tools` (Debian/Ubuntu), `nss-tools` (Fedora), or `nss` (Arch) — without them you can still import `<name>.p12` into the browser manually

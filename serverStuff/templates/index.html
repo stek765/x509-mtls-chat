@@ -566,7 +566,7 @@
 
     function bubbleContent(msg) {
       if (msg.attachment) {
-        return `<a class="bubble-file" href="/files/${encodeURIComponent(msg.attachment)}" target="_blank" title="${escapeHtml(msg.attachment)}">${fileClipSvg}<span>${escapeHtml(msg.attachment)}</span></a>`;
+        return `<a class="bubble-file" href="/api/conversations/${activeConversationId}/attachments/${encodeURIComponent(msg.attachment)}" target="_blank" title="${escapeHtml(msg.attachment)}">${fileClipSvg}<span>${escapeHtml(msg.attachment)}</span></a>`;
       }
       return escapeHtml(msg.text);
     }

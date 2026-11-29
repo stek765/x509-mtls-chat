@@ -1,4 +1,4 @@
-from flask import Flask, request, render_template, redirect, url_for, session, jsonify, send_file
+from flask import Flask, request, render_template, redirect, url_for, jsonify, send_from_directory
 import os
 import re
 import subprocess
@@ -60,7 +60,6 @@ GENERAL_CONV_ID = 1  # "Chat generale": aperta a chiunque sia in users.txt, ness
 
 # === Flask setup ===
 app = Flask(__name__, template_folder=TEMPLATES_DIR)
-app.secret_key = 'supersegreto'
 os.makedirs(UPLOAD_FOLDER, exist_ok=True)
 os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
 
@@ -139,6 +138,14 @@ def load_allowed_users():
         return [line.strip() for line in f if line.strip()]
 
 
+def current_user():
+    """CN del certificato client di questa connessione, solo se è in users.txt.
+    Niente cookie di sessione: l'identità si rilegge dal certificato a ogni richiesta,
+    così togliere un nome da users.txt blocca l'utente alla richiesta successiva."""
+    cn = request.environ.get('SSL_CLIENT_CN')
+    return cn if cn and cn in load_allowed_users() else None
+
+
 def can_access_conversation(db, conv_id, username):
     conv = db.execute("SELECT * FROM conversations WHERE id = ?", (conv_id,)).fetchone()
     if not conv:
@@ -155,57 +162,29 @@ def can_access_conversation(db, conv_id, username):
 # === Pagina principale con autenticazione del certificato ===
 @app.route("/", methods=['GET', 'POST'])
 def index():
-    # Recupera il certificato client dalla connessione TLS
-    cert_pem = request.environ.get('SSL_CLIENT_CERT')
-    if not cert_pem:
-        return "Certificato client mancante o non fornito correttamente", 403
-
-    try:
-        # Estrai il CN (Common Name) dal certificato X.509
-        from OpenSSL import crypto
-        x509 = crypto.load_certificate(crypto.FILETYPE_PEM, cert_pem)
-        cn = x509.get_subject().CN
-    except Exception as e:
-        return f"Errore nella lettura del certificato: {e}", 500
-
-    # Salva l'utente in sessione se non già autenticato
-    if session.get('username') != cn:
-        session['username'] = cn
-        print(f"\033[0;36m[INFO]\033[0m Autenticato: {cn}")
-
-    # Controlla se l'utente è autorizzato (presente nel file users.txt)
-    allowed_users = load_allowed_users()
-    if not allowed_users and not os.path.exists(USERS_FILE):
-        return "File users.txt non trovato", 500
-    if cn not in allowed_users:
+    cn = request.environ.get('SSL_CLIENT_CN')
+    if not cn:
+        return "Certificato client mancante", 403
+    if cn not in load_allowed_users():
         return f"Accesso negato: {cn} non è autorizzato", 403
-
-    ssid = get_ssid()
-    return render_template("index.html", username=session['username'], ssid=ssid)
-
-
-# === Logout manuale ===
-@app.route("/logout")
-def logout():
-    session.pop('username', None)
-    return redirect(url_for('index'))
+    return render_template("index.html", username=cn, ssid=get_ssid())
 
 
 # === Elenco utenti autorizzati (per avviare una nuova chat privata) ===
 @app.route("/api/users")
 def api_users():
-    if 'username' not in session:
+    me = current_user()
+    if not me:
         return jsonify([]), 403
-    me = session['username']
     return jsonify([u for u in load_allowed_users() if u != me])
 
 
 # === Elenco conversazioni visibili all'utente corrente (gruppo + DM) ===
 @app.route("/api/conversations")
 def api_conversations():
-    if 'username' not in session:
+    me = current_user()
+    if not me:
         return jsonify([]), 403
-    me = session['username']
     db = get_db()
 
     convs = [db.execute("SELECT * FROM conversations WHERE id = ?", (GENERAL_CONV_ID,)).fetchone()]
@@ -244,9 +223,9 @@ def api_conversations():
 # === Avvia (o recupera) una chat privata 1:1 con un utente autorizzato ===
 @app.route("/api/conversations/dm", methods=['POST'])
 def api_start_dm():
-    if 'username' not in session:
+    me = current_user()
+    if not me:
         return jsonify({'error': 'unauthorized'}), 403
-    me = session['username']
     payload = request.get_json(silent=True) or {}
     target = (payload.get('username') or request.form.get('username') or '').strip()
 
@@ -280,9 +259,9 @@ def api_start_dm():
 # === Crea un gruppo selettivo (solo alcuni utenti autorizzati, non "Chat generale") ===
 @app.route("/api/conversations/group", methods=['POST'])
 def api_create_group():
-    if 'username' not in session:
+    me = current_user()
+    if not me:
         return jsonify({'error': 'unauthorized'}), 403
-    me = session['username']
     payload = request.get_json(silent=True) or {}
     name = (payload.get('name') or '').strip()
     requested = payload.get('usernames') or []
@@ -309,10 +288,11 @@ def api_create_group():
 # === Messaggi di una conversazione ===
 @app.route("/api/conversations/<int:conv_id>/messages", methods=['GET'])
 def api_get_messages(conv_id):
-    if 'username' not in session:
+    me = current_user()
+    if not me:
         return jsonify([]), 403
     db = get_db()
-    if not can_access_conversation(db, conv_id, session['username']):
+    if not can_access_conversation(db, conv_id, me):
         db.close()
         return jsonify({'error': 'forbidden'}), 403
     rows = db.execute(
@@ -328,19 +308,20 @@ def api_get_messages(conv_id):
 
 @app.route("/api/conversations/<int:conv_id>/messages", methods=['POST'])
 def api_send_message(conv_id):
-    if 'username' not in session:
+    me = current_user()
+    if not me:
         return jsonify({'error': 'unauthorized'}), 403
     text = (request.form.get('message') or (request.get_json(silent=True) or {}).get('message') or '').strip()
     if not text:
         return jsonify({'error': 'empty'}), 400
     db = get_db()
-    if not can_access_conversation(db, conv_id, session['username']):
+    if not can_access_conversation(db, conv_id, me):
         db.close()
         return jsonify({'error': 'forbidden'}), 403
     now = datetime.now().strftime("%d/%m/%Y %H:%M:%S")
     db.execute(
         "INSERT INTO messages (conversation_id, sender, text, created_at) VALUES (?, ?, ?, ?)",
-        (conv_id, session['username'], text, now)
+        (conv_id, me, text, now)
     )
     db.commit()
     db.close()
@@ -350,10 +331,11 @@ def api_send_message(conv_id):
 # === Svuota una conversazione (gruppo o DM) ===
 @app.route("/api/conversations/<int:conv_id>/clear", methods=['POST'])
 def api_clear_conversation(conv_id):
-    if 'username' not in session:
+    me = current_user()
+    if not me:
         return jsonify({'error': 'unauthorized'}), 403
     db = get_db()
-    if not can_access_conversation(db, conv_id, session['username']):
+    if not can_access_conversation(db, conv_id, me):
         db.close()
         return jsonify({'error': 'forbidden'}), 403
     db.execute("DELETE FROM messages WHERE conversation_id = ?", (conv_id,))
@@ -362,95 +344,111 @@ def api_clear_conversation(conv_id):
     return '', 204
 
 
-# === Salva un file caricato nella cartella condivisa e lo firma con la chiave del server ===
-def save_and_sign_file(file_storage):
-    filename = secure_filename(file_storage.filename)
-    filepath = os.path.join(UPLOAD_FOLDER, filename)
+# === Salva un file e lo firma con la chiave del server ===
+def save_and_sign_file(file_storage, folder):
+    filename = secure_filename(file_storage.filename or '')
+    if not filename:
+        return None
+    os.makedirs(folder, exist_ok=True)
+    # Stesso nome già presente: aggiunge _1, _2... invece di sovrascrivere il file (e la sua firma)
+    base, ext = os.path.splitext(filename)
+    n = 1
+    while os.path.exists(os.path.join(folder, filename)):
+        filename = f"{base}_{n}{ext}"
+        n += 1
+    filepath = os.path.join(folder, filename)
     file_storage.save(filepath)
 
-    signature_path = filepath + '.sig'
     with open(filepath, 'rb') as f:
-        subprocess.run([
-            "openssl", "dgst", "-sha256",
-            "-sign", SERVER_KEY,
-            "-out", signature_path,
-            "-"
-        ], input=f.read())
-
+        subprocess.run(["openssl", "dgst", "-sha256", "-sign", SERVER_KEY,
+                        "-out", filepath + '.sig', "-"], input=f.read())
     return filename
 
 
-# === Upload di un file con firma digitale (condiviso, non per-conversazione) ===
+def conv_folder(conv_id):
+    return os.path.join(UPLOAD_FOLDER, f"conv_{conv_id}")
+
+
+# === Upload nella cartella condivisa (visibile a tutti gli utenti autorizzati) ===
 @app.route("/upload", methods=['POST'])
 def upload():
-    if 'username' not in session:
-        return redirect(url_for('index'))
-
-    file = request.files['file']
+    if not current_user():
+        return "Non autorizzato", 403
+    file = request.files.get('file')
     if file:
-        save_and_sign_file(file)
-
+        save_and_sign_file(file, UPLOAD_FOLDER)
     return redirect(url_for('index'))
 
 
-# === Allegato inviato da una chat: salvato e firmato come i file globali, ma legato al messaggio ===
+# === Allegato di una chat: salvato in una cartella della conversazione, non in quella condivisa ===
 @app.route("/api/conversations/<int:conv_id>/attachments", methods=['POST'])
 def api_send_attachment(conv_id):
-    if 'username' not in session:
+    me = current_user()
+    if not me:
         return jsonify({'error': 'unauthorized'}), 403
     file = request.files.get('file')
     if not file or not file.filename:
         return jsonify({'error': 'no file'}), 400
 
     db = get_db()
-    if not can_access_conversation(db, conv_id, session['username']):
+    if not can_access_conversation(db, conv_id, me):
         db.close()
         return jsonify({'error': 'forbidden'}), 403
 
-    filename = save_and_sign_file(file)
+    filename = save_and_sign_file(file, conv_folder(conv_id))
+    if not filename:
+        db.close()
+        return jsonify({'error': 'invalid filename'}), 400
     now = datetime.now().strftime("%d/%m/%Y %H:%M:%S")
     db.execute(
         "INSERT INTO messages (conversation_id, sender, text, created_at, attachment) VALUES (?, ?, '', ?, ?)",
-        (conv_id, session['username'], now, filename)
+        (conv_id, me, now, filename)
     )
     db.commit()
     db.close()
-    return jsonify({'sender': session['username'], 'text': '', 'time': now, 'attachment': filename})
+    return jsonify({'sender': me, 'text': '', 'time': now, 'attachment': filename})
+
+
+# === Download di un allegato: solo per chi partecipa alla conversazione ===
+@app.route("/api/conversations/<int:conv_id>/attachments/<filename>")
+def api_get_attachment(conv_id, filename):
+    me = current_user()
+    if not me:
+        return "Non autorizzato", 403
+    db = get_db()
+    allowed = can_access_conversation(db, conv_id, me)
+    db.close()
+    if not allowed:
+        return "Non autorizzato", 403
+    return send_from_directory(conv_folder(conv_id), filename, as_attachment=True)
 
 
 # === Elenco dei file condivisi (per la drawer "File condivisi"), aggiornabile senza reload ===
 @app.route("/api/files")
 def api_files():
-    if 'username' not in session:
+    if not current_user():
         return jsonify([]), 403
-    names = os.listdir(UPLOAD_FOLDER)
-    result = []
-    for f in sorted(names):
-        if f.endswith('.sig'):
-            continue
-        result.append({
-            'name': f,
-            'has_sig': f + '.sig' in names,
-            'is_audio': f.endswith('.wav'),
-        })
-    return jsonify(result)
+    names = [f for f in os.listdir(UPLOAD_FOLDER) if os.path.isfile(os.path.join(UPLOAD_FOLDER, f))]
+    return jsonify([
+        {'name': f, 'has_sig': f + '.sig' in names, 'is_audio': f.endswith('.wav')}
+        for f in sorted(names) if not f.endswith('.sig')
+    ])
 
 
-# === Download di un file ===
+# === Download di un file condiviso ===
 @app.route('/files/<filename>')
 def serve_file(filename):
-    if 'username' not in session:
-        return redirect(url_for('index'))
-    file_path = os.path.join(UPLOAD_FOLDER, filename)
-    if os.path.exists(file_path):
-        return send_file(file_path, as_attachment=True)
-    else:
-        return "File non trovato", 404
+    if not current_user():
+        return "Non autorizzato", 403
+    # send_from_directory rifiuta i percorsi che escono dalla cartella (../)
+    return send_from_directory(UPLOAD_FOLDER, filename, as_attachment=True)
 
 
-# === Cancella tutti i file caricati ===
+# === Cancella i file condivisi (gli allegati delle chat restano) ===
 @app.route("/clear_files", methods=["POST"])
 def clear_files():
+    if not current_user():
+        return "Non autorizzato", 403
     for filename in os.listdir(UPLOAD_FOLDER):
         file_path = os.path.join(UPLOAD_FOLDER, filename)
         if os.path.isfile(file_path):
@@ -462,17 +460,14 @@ def clear_files():
 if __name__ == '__main__':
     from werkzeug.serving import WSGIRequestHandler
 
-    # Custom handler per estrarre il certificato client nella request
+    # Mette nella request il CN del certificato client che il TLS ha già verificato con la CA
     class PeerCertWSGIRequestHandler(WSGIRequestHandler):
         def make_environ(self):
             environ = super().make_environ()
-            if self.connection and hasattr(self.connection, 'getpeercert'):
-                cert = self.connection.getpeercert(True)
-                if cert:
-                    from OpenSSL import crypto
-                    x509 = crypto.load_certificate(crypto.FILETYPE_ASN1, cert)
-                    pem_cert = crypto.dump_certificate(crypto.FILETYPE_PEM, x509).decode('utf-8')
-                    environ['SSL_CLIENT_CERT'] = pem_cert
+            cert = self.connection.getpeercert() if hasattr(self.connection, 'getpeercert') else None
+            if cert:
+                subject = dict(rdn[0] for rdn in cert['subject'])
+                environ['SSL_CLIENT_CN'] = subject.get('commonName')
             return environ
 
     # Setup TLS: certificato server, chiave e CA
