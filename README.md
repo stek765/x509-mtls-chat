@@ -4,7 +4,7 @@
 ![Platform](https://img.shields.io/badge/platform-Linux_%7C_macOS-blue)
 ![Python](https://img.shields.io/badge/python-3-blue)
 
-![CA-signed mutual TLS authorization flow](docs/screenshots/x509-chat.svg)
+![The chat as alice, and what curl gets with an unauthorized certificate and with no certificate](docs/screenshots/x509-hero.png)
 
 **Local Sharing** is a self-hosted, local-first web app for chatting and exchanging files over a LAN — with **no accounts, no passwords, and no third-party servers**.
 
